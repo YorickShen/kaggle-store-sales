@@ -19,14 +19,17 @@ store-sales/
 │   ├── raw/            # 原始数据集 (7 个 CSV，已通过 .gitignore 忽略)
 │   └── processed/      # 清洗与特征工程后的 Parquet 缓存
 ├── figures/            # EDA、消融对比与 SHAP 报告配图
-├── notebooks/          # 探索性数据分析与实验 Notebooks（自包含可复现）
+├── notebooks/          # 交互式数据探索、清洗与特征工程验证 (.ipynb)
 │   ├── 01_eda_and_diagnosis.ipynb
-│   └── 02_v01_lgbm_baseline.ipynb
-├── reports/            # 课程项目报告与实验文档
-├── src/
+│   └── 02_data_engineering_preview.ipynb
+├── reports/            # 课程项目报告与实验指标文档 (.md / .json)
+├── src/                # 模块化特征流水线、滚动 CV 训练与提交复现 (.py)
 │   ├── __init__.py
 │   ├── config.py       # 路径、日期边界与全局配置
-│   └── check_data.py   # 自动解压与原始数据完整性校验
+│   ├── check_data.py   # 自动解压与原始数据完整性校验
+│   ├── eda.py          # 批量 EDA 统计与 300-DPI 报告配图生成
+│   ├── data_utils.py   # 4 折 16 天滚动时序 CV、评估指标与数据加载
+│   └── train_baseline.py  # v0.1 LightGBM 基线训练与提交生成
 ├── submissions/        # Kaggle 提交文件 (.csv)
 ├── .gitignore
 ├── requirements.txt
