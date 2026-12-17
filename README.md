@@ -1,0 +1,50 @@
+# Kaggle Store Sales — Time Series Forecasting
+
+> **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
+> **Metric**: Root Mean Squared Logarithmic Error (RMSLE)
+
+## 1. 项目目标 (Project Objective)
+
+本项目围绕厄瓜多尔连锁商超集团 **Corporación Favorita** 54 家门店 × 33 个商品品类的 16 天日销售额预测展开，结合**机器学习与经贸宏观特征工程**，系统探索：
+- 国际原油价格（`oil.csv`）对资源依赖型经济体消费需求的滞后传导效应；
+- 厄瓜多尔双周发薪日效应（每月 15 日与月末）及商品促销弹性；
+- 节假日与调休规则（`transferred` / `Work Day` / `Local` / `Regional`）及 2016-04-16 7.8 级地震外生冲击建模；
+- 严格滚动时间窗交叉验证（Rolling 16-Day CV）、线性趋势 + GBDT/深度学习混合架构与 SHAP 经贸可解释性分析。
+
+## 2. 目录结构 (Directory Layout)
+
+```text
+store-sales/
+├── data/
+│   ├── raw/            # 原始数据集 (7 个 CSV，已通过 .gitignore 忽略)
+│   └── processed/      # 清洗与特征工程后的 Parquet 缓存
+├── figures/            # EDA、消融对比与 SHAP 报告配图
+├── notebooks/          # 探索性数据分析与实验 Notebooks
+├── reports/            # 课程项目报告与实验文档
+├── src/
+│   ├── __init__.py
+│   ├── config.py       # 路径、日期边界与全局配置
+│   └── check_data.py   # 自动解压与原始数据完整性校验
+├── submissions/        # Kaggle 提交文件 (.csv)
+├── .gitignore
+├── requirements.txt
+└── README.md
+```
+
+## 3. 快速开始 (Quick Start)
+
+1. 从 Kaggle 赛题页面的 **Data** 标签页下载 `store-sales-time-series-forecasting.zip`，放入 `data/raw/` 目录（或解压后的 7 个 `.csv` 文件直接放入 `data/raw/`）。
+2. 运行数据检查脚本（若存在 zip 会自动解压并校验 7 个必需文件）：
+
+```bash
+python src/check_data.py
+```
+
+## 4. 实验追踪表 (Experiment Tracking)
+
+| Version | Description | Local CV (Rolling RMSLE) | Kaggle Public LB | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| `v0.1` | Baseline (LightGBM + 基础日历特征) | - | - | 待运行 |
+| `v0.2` | + 经贸特征（油价传导/发薪日/调休假期/促销） | - | - | 待运行 |
+| `v0.3` | + 滚动滞后特征 & 地震期/开业前处理 | - | - | 待运行 |
+| `v0.4` | + Hybrid（线性趋势 + GBDT + 深度时序模型融合） | - | - | 待运行 |
