@@ -19,7 +19,9 @@ store-sales/
 │   ├── raw/            # 原始数据集 (7 个 CSV，已通过 .gitignore 忽略)
 │   └── processed/      # 清洗与特征工程后的 Parquet 缓存
 ├── figures/            # EDA、消融对比与 SHAP 报告配图
-├── notebooks/          # 探索性数据分析与实验 Notebooks
+├── notebooks/          # 探索性数据分析与实验 Notebooks（自包含可复现）
+│   ├── 01_eda_and_diagnosis.ipynb
+│   └── 02_v01_lgbm_baseline.ipynb
 ├── reports/            # 课程项目报告与实验文档
 ├── src/
 │   ├── __init__.py
@@ -44,7 +46,7 @@ python src/check_data.py
 
 | Version | Description | Local CV (Rolling RMSLE) | Kaggle Public LB | Notes |
 | :--- | :--- | :---: | :---: | :--- |
-| `v0.1` | Baseline (LightGBM + 基础日历特征) | - | - | 待运行 |
+| `v0.1` | Baseline (LightGBM + 基础日历特征) | `0.39314` (Fold 4: `0.41180`) | `0.43277` | 4-Fold Rolling 16d CV, 17 基础特征 |
 | `v0.2` | + 经贸特征（油价传导/发薪日/调休假期/促销） | - | - | 待运行 |
 | `v0.3` | + 滚动滞后特征 & 地震期/开业前处理 | - | - | 待运行 |
 | `v0.4` | + Hybrid（线性趋势 + GBDT + 深度时序模型融合） | - | - | 待运行 |
