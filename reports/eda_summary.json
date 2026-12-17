@@ -1,0 +1,739 @@
+{
+  "schema_and_calendar": {
+    "schemas": {
+      "train": {
+        "rows": 3000888,
+        "cols": 6,
+        "columns": [
+          "id",
+          "date",
+          "store_nbr",
+          "family",
+          "sales",
+          "onpromotion"
+        ],
+        "null_counts": {
+          "id": 0,
+          "date": 0,
+          "store_nbr": 0,
+          "family": 0,
+          "sales": 0,
+          "onpromotion": 0
+        }
+      },
+      "test": {
+        "rows": 28512,
+        "cols": 5,
+        "columns": [
+          "id",
+          "date",
+          "store_nbr",
+          "family",
+          "onpromotion"
+        ],
+        "null_counts": {
+          "id": 0,
+          "date": 0,
+          "store_nbr": 0,
+          "family": 0,
+          "onpromotion": 0
+        }
+      },
+      "stores": {
+        "rows": 54,
+        "cols": 5,
+        "columns": [
+          "store_nbr",
+          "city",
+          "state",
+          "type",
+          "cluster"
+        ],
+        "null_counts": {
+          "store_nbr": 0,
+          "city": 0,
+          "state": 0,
+          "type": 0,
+          "cluster": 0
+        }
+      },
+      "oil": {
+        "rows": 1218,
+        "cols": 2,
+        "columns": [
+          "date",
+          "dcoilwtico"
+        ],
+        "null_counts": {
+          "date": 0,
+          "dcoilwtico": 43
+        }
+      },
+      "holidays_events": {
+        "rows": 350,
+        "cols": 6,
+        "columns": [
+          "date",
+          "type",
+          "locale",
+          "locale_name",
+          "description",
+          "transferred"
+        ],
+        "null_counts": {
+          "date": 0,
+          "type": 0,
+          "locale": 0,
+          "locale_name": 0,
+          "description": 0,
+          "transferred": 0
+        }
+      },
+      "transactions": {
+        "rows": 83488,
+        "cols": 3,
+        "columns": [
+          "date",
+          "store_nbr",
+          "transactions"
+        ],
+        "null_counts": {
+          "date": 0,
+          "store_nbr": 0,
+          "transactions": 0
+        }
+      },
+      "sample_submission": {
+        "rows": 28512,
+        "cols": 2,
+        "columns": [
+          "id",
+          "sales"
+        ],
+        "null_counts": {
+          "id": 0,
+          "sales": 0
+        }
+      }
+    },
+    "train_date_min": "2013-01-01",
+    "train_date_max": "2017-08-15",
+    "test_date_min": "2017-08-16",
+    "test_date_max": "2017-08-31",
+    "test_days": 16,
+    "n_stores": 54,
+    "n_families": 33,
+    "n_series": 1782,
+    "missing_train_dates": [
+      "2013-12-25",
+      "2014-12-25",
+      "2015-12-25",
+      "2016-12-25"
+    ],
+    "negative_sales_rows": 0,
+    "zero_sales_rows": 939130,
+    "zero_sales_ratio": 0.312951,
+    "promo_by_split": [
+      {
+        "year": 2013,
+        "rows": 648648,
+        "promo_positive_rate": 0.0,
+        "promo_mean": 0.0,
+        "promo_max": 0,
+        "split": "2013"
+      },
+      {
+        "year": 2014,
+        "rows": 648648,
+        "promo_positive_rate": 0.100176,
+        "promo_mean": 0.707801,
+        "promo_max": 205,
+        "split": "2014"
+      },
+      {
+        "year": 2015,
+        "rows": 648648,
+        "promo_positive_rate": 0.208591,
+        "promo_mean": 1.676217,
+        "promo_max": 235,
+        "split": "2015"
+      },
+      {
+        "year": 2016,
+        "rows": 650430,
+        "promo_positive_rate": 0.350508,
+        "promo_mean": 5.403478,
+        "promo_max": 741,
+        "split": "2016"
+      },
+      {
+        "year": 2017,
+        "rows": 404514,
+        "promo_positive_rate": 0.45256,
+        "promo_mean": 6.797414,
+        "promo_max": 697,
+        "split": "2017"
+      },
+      {
+        "year": 2017,
+        "rows": 28512,
+        "promo_positive_rate": 0.440832,
+        "promo_mean": 6.965383,
+        "promo_max": 646,
+        "split": "2017_test"
+      }
+    ]
+  },
+  "openings_and_zero_series": {
+    "late_opening_store_count": 8,
+    "late_opening_stores": [
+      {
+        "store_nbr": 36,
+        "city": "Libertad",
+        "state": "Guayas",
+        "type": "E",
+        "cluster": 10,
+        "first_positive_date": "2013-05-09",
+        "leading_zero_days": 128
+      },
+      {
+        "store_nbr": 53,
+        "city": "Manta",
+        "state": "Manabi",
+        "type": "D",
+        "cluster": 13,
+        "first_positive_date": "2014-05-29",
+        "leading_zero_days": 513
+      },
+      {
+        "store_nbr": 20,
+        "city": "Quito",
+        "state": "Pichincha",
+        "type": "B",
+        "cluster": 6,
+        "first_positive_date": "2015-02-13",
+        "leading_zero_days": 773
+      },
+      {
+        "store_nbr": 29,
+        "city": "Guayaquil",
+        "state": "Guayas",
+        "type": "E",
+        "cluster": 10,
+        "first_positive_date": "2015-03-20",
+        "leading_zero_days": 808
+      },
+      {
+        "store_nbr": 21,
+        "city": "Santo Domingo",
+        "state": "Santo Domingo de los Tsachilas",
+        "type": "B",
+        "cluster": 6,
+        "first_positive_date": "2015-07-24",
+        "leading_zero_days": 934
+      },
+      {
+        "store_nbr": 42,
+        "city": "Cuenca",
+        "state": "Azuay",
+        "type": "D",
+        "cluster": 2,
+        "first_positive_date": "2015-08-21",
+        "leading_zero_days": 962
+      },
+      {
+        "store_nbr": 22,
+        "city": "Puyo",
+        "state": "Pastaza",
+        "type": "C",
+        "cluster": 7,
+        "first_positive_date": "2015-10-09",
+        "leading_zero_days": 1011
+      },
+      {
+        "store_nbr": 52,
+        "city": "Manta",
+        "state": "Manabi",
+        "type": "A",
+        "cluster": 11,
+        "first_positive_date": "2017-04-20",
+        "leading_zero_days": 1570
+      }
+    ],
+    "series_zero_classification": {
+      "total_series": 1782,
+      "active_last_30d": 1671,
+      "zero_last_30d": 111,
+      "zero_last_60d": 96,
+      "zero_last_90d": 84,
+      "zero_in_2017": 67,
+      "always_zero": 53,
+      "zero_all_and_test_promo_0": 50,
+      "zero_2017_and_test_promo_0": 53,
+      "zero_60d_and_test_promo_0": 72,
+      "zero_30d_and_test_promo_0": 86
+    }
+  },
+  "earthquake_shock": {
+    "earthquake_date": "2016-04-16",
+    "pre_15d_daily_total_mean": 798300.423981,
+    "post_15d_daily_total_mean": 932567.916149,
+    "yoy_2015_15d_daily_total_mean": 479543.213645,
+    "overall_lift_vs_pre_15d_pct": 16.819168,
+    "overall_lift_vs_yoy_pct": 94.470048,
+    "peak_date": "2016-04-18",
+    "peak_daily_sales": 1345920.604893,
+    "peak_lift_vs_pre_15d_pct": 68.598258,
+    "ma7_recovery_within_5pct_date": "2016-04-28",
+    "ma7_recovery_days_since_quake": 12,
+    "top_12_impacted_families": [
+      {
+        "family": "HOME APPLIANCES",
+        "pre_mean": 0.12716,
+        "post_mean": 0.403704,
+        "yoy_mean": 0.654321,
+        "lift_vs_pre_pct": 217.475728,
+        "lift_vs_yoy_pct": -38.301887
+      },
+      {
+        "family": "SCHOOL AND OFFICE SUPPLIES",
+        "pre_mean": 3.135802,
+        "post_mean": 7.91358,
+        "yoy_mean": 0.0,
+        "lift_vs_pre_pct": 152.362205,
+        "lift_vs_yoy_pct": 791357924.691358
+      },
+      {
+        "family": "MAGAZINES",
+        "pre_mean": 5.381481,
+        "post_mean": 8.479012,
+        "yoy_mean": 1.885185,
+        "lift_vs_pre_pct": 57.559073,
+        "lift_vs_yoy_pct": 349.770792
+      },
+      {
+        "family": "PLAYERS AND ELECTRONICS",
+        "pre_mean": 9.288889,
+        "post_mean": 13.653086,
+        "yoy_mean": 0.0,
+        "lift_vs_pre_pct": 46.982988,
+        "lift_vs_yoy_pct": 1365308541.975309
+      },
+      {
+        "family": "PERSONAL CARE",
+        "pre_mean": 324.388889,
+        "post_mean": 442.582716,
+        "yoy_mean": 258.850617,
+        "lift_vs_pre_pct": 36.435843,
+        "lift_vs_yoy_pct": 70.979973
+      },
+      {
+        "family": "GROCERY I",
+        "pre_mean": 4405.994663,
+        "post_mean": 5974.921551,
+        "yoy_mean": 3393.283964,
+        "lift_vs_pre_pct": 35.608915,
+        "lift_vs_yoy_pct": 76.0808
+      },
+      {
+        "family": "HOME CARE",
+        "pre_mean": 294.076543,
+        "post_mean": 373.530864,
+        "yoy_mean": 0.0,
+        "lift_vs_pre_pct": 27.018245,
+        "lift_vs_yoy_pct": 37353086319.75309
+      },
+      {
+        "family": "BEVERAGES",
+        "pre_mean": 3153.81358,
+        "post_mean": 3876.438272,
+        "yoy_mean": 1409.893827,
+        "lift_vs_pre_pct": 22.912727,
+        "lift_vs_yoy_pct": 174.945403
+      },
+      {
+        "family": "HARDWARE",
+        "pre_mean": 1.376543,
+        "post_mean": 1.567901,
+        "yoy_mean": 1.011111,
+        "lift_vs_pre_pct": 13.901345,
+        "lift_vs_yoy_pct": 55.067155
+      },
+      {
+        "family": "CLEANING",
+        "pre_mean": 1176.296296,
+        "post_mean": 1273.138272,
+        "yoy_mean": 1068.946914,
+        "lift_vs_pre_pct": 8.232788,
+        "lift_vs_yoy_pct": 19.102105
+      },
+      {
+        "family": "LINGERIE",
+        "pre_mean": 5.255556,
+        "post_mean": 5.661728,
+        "yoy_mean": 7.019753,
+        "lift_vs_pre_pct": 7.728447,
+        "lift_vs_yoy_pct": -19.345762
+      },
+      {
+        "family": "BABY CARE",
+        "pre_mean": 0.217284,
+        "post_mean": 0.233333,
+        "yoy_mean": 0.0,
+        "lift_vs_pre_pct": 7.386364,
+        "lift_vs_yoy_pct": 23333233.333333
+      }
+    ]
+  },
+  "calendar_and_payday": {
+    "calendar_clean_window": "2015-01-01 to 2017-08-15 (excluding 2016-04-16..2016-04-30)",
+    "yoy_sales": [
+      {
+        "year": 2013,
+        "days": 364,
+        "mean_daily_total_sales": 385766.521757,
+        "mean_row_sales": 216.47953,
+        "max_active_stores": 47,
+        "yoy_daily_growth_pct": null
+      },
+      {
+        "year": 2014,
+        "days": 364,
+        "mean_daily_total_sales": 575478.698631,
+        "mean_row_sales": 322.939786,
+        "max_active_stores": 48,
+        "yoy_daily_growth_pct": 49.177978
+      },
+      {
+        "year": 2015,
+        "days": 364,
+        "mean_daily_total_sales": 661758.518282,
+        "mean_row_sales": 371.357193,
+        "max_active_stores": 53,
+        "yoy_daily_growth_pct": 14.992704
+      },
+      {
+        "year": 2016,
+        "days": 365,
+        "mean_daily_total_sales": 790834.309463,
+        "mean_row_sales": 443.790297,
+        "max_active_stores": 53,
+        "yoy_daily_growth_pct": 19.504969
+      },
+      {
+        "year": 2017,
+        "days": 227,
+        "mean_daily_total_sales": 855581.799001,
+        "mean_row_sales": 480.124466,
+        "max_active_stores": 54,
+        "yoy_daily_growth_pct": 8.187238
+      }
+    ],
+    "day_of_week": [
+      {
+        "dow": 0,
+        "total_sales": 726172.629265,
+        "dow_name": "Mon",
+        "index_vs_mean": 0.962756
+      },
+      {
+        "dow": 1,
+        "total_sales": 677829.008479,
+        "dow_name": "Tue",
+        "index_vs_mean": 0.898662
+      },
+      {
+        "dow": 2,
+        "total_sales": 709715.373469,
+        "dow_name": "Wed",
+        "index_vs_mean": 0.940937
+      },
+      {
+        "dow": 3,
+        "total_sales": 595397.359986,
+        "dow_name": "Thu",
+        "index_vs_mean": 0.789374
+      },
+      {
+        "dow": 4,
+        "total_sales": 694291.012779,
+        "dow_name": "Fri",
+        "index_vs_mean": 0.920487
+      },
+      {
+        "dow": 5,
+        "total_sales": 907401.301609,
+        "dow_name": "Sat",
+        "index_vs_mean": 1.203028
+      },
+      {
+        "dow": 6,
+        "total_sales": 971012.525174,
+        "dow_name": "Sun",
+        "index_vs_mean": 1.287363
+      }
+    ],
+    "payday_comparison": [
+      {
+        "payday_group": "Day 15 (Payday)",
+        "days": 32,
+        "mean_daily_total_sales": 732196.249628,
+        "lift_vs_non_payday_pct": -2.462118
+      },
+      {
+        "payday_group": "Month End",
+        "days": 30,
+        "mean_daily_total_sales": 793627.627612,
+        "lift_vs_non_payday_pct": 5.721325
+      },
+      {
+        "payday_group": "Non-Payday",
+        "days": 817,
+        "mean_daily_total_sales": 750678.847877,
+        "lift_vs_non_payday_pct": 0.0
+      },
+      {
+        "payday_group": "Post-Payday (1st/16th)",
+        "days": 62,
+        "mean_daily_total_sales": 793862.027544,
+        "lift_vs_non_payday_pct": 5.75255
+      }
+    ],
+    "monthly_seasonality": [
+      {
+        "month": 1,
+        "total_sales": 701106.31052,
+        "index_vs_mean": 0.929523
+      },
+      {
+        "month": 2,
+        "total_sales": 693410.788521,
+        "index_vs_mean": 0.91932
+      },
+      {
+        "month": 3,
+        "total_sales": 703595.764441,
+        "index_vs_mean": 0.932823
+      },
+      {
+        "month": 4,
+        "total_sales": 704331.773601,
+        "index_vs_mean": 0.933799
+      },
+      {
+        "month": 5,
+        "total_sales": 746469.3307,
+        "index_vs_mean": 0.989665
+      },
+      {
+        "month": 6,
+        "total_sales": 772304.456185,
+        "index_vs_mean": 1.023917
+      },
+      {
+        "month": 7,
+        "total_sales": 781545.903631,
+        "index_vs_mean": 1.036169
+      },
+      {
+        "month": 8,
+        "total_sales": 751291.058441,
+        "index_vs_mean": 0.996057
+      },
+      {
+        "month": 9,
+        "total_sales": 760972.176248,
+        "index_vs_mean": 1.008893
+      },
+      {
+        "month": 10,
+        "total_sales": 772720.281949,
+        "index_vs_mean": 1.024468
+      },
+      {
+        "month": 11,
+        "total_sales": 790793.226093,
+        "index_vs_mean": 1.048429
+      },
+      {
+        "month": 12,
+        "total_sales": 948071.154219,
+        "index_vs_mean": 1.256947
+      }
+    ]
+  },
+  "holidays_audit": {
+    "total_rows": 350,
+    "unique_dates": 312,
+    "duplicate_dates_all": 31,
+    "duplicate_dates_in_train_test_range": 24,
+    "transferred_flag_rows": 12,
+    "type_counts": {
+      "Holiday": 221,
+      "Event": 56,
+      "Additional": 51,
+      "Transfer": 12,
+      "Bridge": 5,
+      "Work Day": 5
+    },
+    "locale_counts": {
+      "National": 174,
+      "Local": 152,
+      "Regional": 24
+    },
+    "holidays_during_test_window": [
+      {
+        "date": "2017-08-24",
+        "type": "Holiday",
+        "locale": "Local",
+        "locale_name": "Ambato",
+        "description": "Fundacion de Ambato",
+        "transferred": false
+      }
+    ],
+    "store_aware_uplift_2015_2017": [
+      {
+        "holiday_cat": "Additional",
+        "store_days": 862,
+        "mean_store_sales": 20182.953145,
+        "lift_vs_normal_pct": 45.672529
+      },
+      {
+        "holiday_cat": "Transfer",
+        "store_days": 281,
+        "mean_store_sales": 17557.094048,
+        "lift_vs_normal_pct": 26.720122
+      },
+      {
+        "holiday_cat": "Event",
+        "store_days": 1888,
+        "mean_store_sales": 15532.971277,
+        "lift_vs_normal_pct": 12.110809
+      },
+      {
+        "holiday_cat": "Bridge",
+        "store_days": 108,
+        "mean_store_sales": 14039.18156,
+        "lift_vs_normal_pct": 1.329229
+      },
+      {
+        "holiday_cat": "Normal Day",
+        "store_days": 46765,
+        "mean_store_sales": 13855.01668,
+        "lift_vs_normal_pct": 0.0
+      },
+      {
+        "holiday_cat": "Work Day",
+        "store_days": 106,
+        "mean_store_sales": 13824.560679,
+        "lift_vs_normal_pct": -0.219819
+      },
+      {
+        "holiday_cat": "Holiday (Active)",
+        "store_days": 1333,
+        "mean_store_sales": 13788.230258,
+        "lift_vs_normal_pct": -0.482038
+      },
+      {
+        "holiday_cat": "Transferred Original (Workday)",
+        "store_days": 281,
+        "mean_store_sales": 9975.061026,
+        "lift_vs_normal_pct": -28.003977
+      }
+    ]
+  },
+  "oil_and_transactions": {
+    "oil_rows": 1218,
+    "oil_date_min": "2013-01-01",
+    "oil_date_max": "2017-08-31",
+    "oil_raw_null_values": 43,
+    "oil_total_calendar_days_2013_2017": 1704,
+    "oil_missing_calendar_days": 529,
+    "oil_test_window_missing_days": 4,
+    "oil_min_price": 26.19,
+    "oil_max_price": 110.62,
+    "oil_lag_correlations": [
+      {
+        "lag_days": 0,
+        "corr_oil_level_vs_log_sales": -0.571889,
+        "corr_oil_30d_pct_vs_log_sales": -0.039478
+      },
+      {
+        "lag_days": 7,
+        "corr_oil_level_vs_log_sales": -0.586514,
+        "corr_oil_30d_pct_vs_log_sales": -0.025172
+      },
+      {
+        "lag_days": 14,
+        "corr_oil_level_vs_log_sales": -0.578186,
+        "corr_oil_30d_pct_vs_log_sales": -0.011333
+      },
+      {
+        "lag_days": 30,
+        "corr_oil_level_vs_log_sales": -0.566085,
+        "corr_oil_30d_pct_vs_log_sales": 0.024086
+      },
+      {
+        "lag_days": 60,
+        "corr_oil_level_vs_log_sales": -0.557768,
+        "corr_oil_30d_pct_vs_log_sales": 0.008674
+      },
+      {
+        "lag_days": 90,
+        "corr_oil_level_vs_log_sales": -0.540135,
+        "corr_oil_30d_pct_vs_log_sales": 0.039172
+      }
+    ],
+    "most_negatively_oil_correlated_families": [
+      {
+        "family": "HOME AND KITCHEN II",
+        "corr_with_oil": -0.842089
+      },
+      {
+        "family": "HOME AND KITCHEN I",
+        "corr_with_oil": -0.809363
+      },
+      {
+        "family": "MAGAZINES",
+        "corr_with_oil": -0.763759
+      },
+      {
+        "family": "BABY CARE",
+        "corr_with_oil": -0.677176
+      },
+      {
+        "family": "HOME CARE",
+        "corr_with_oil": -0.66122
+      }
+    ],
+    "most_positively_oil_correlated_families": [
+      {
+        "family": "LINGERIE",
+        "corr_with_oil": 0.338626
+      },
+      {
+        "family": "HOME APPLIANCES",
+        "corr_with_oil": 0.115914
+      },
+      {
+        "family": "MEATS",
+        "corr_with_oil": -0.107459
+      },
+      {
+        "family": "LIQUOR,WINE,BEER",
+        "corr_with_oil": -0.13241
+      },
+      {
+        "family": "SEAFOOD",
+        "corr_with_oil": -0.178165
+      }
+    ],
+    "transactions_rows": 83488,
+    "transactions_date_min": "2013-01-01",
+    "transactions_date_max": "2017-08-15",
+    "transactions_missing_on_active_store_days": 118,
+    "transactions_vs_sales_pearson": 0.837384,
+    "transactions_vs_sales_spearman": 0.817464,
+    "log_transactions_vs_log_sales_pearson": 0.840112
+  }
+}
