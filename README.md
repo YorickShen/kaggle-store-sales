@@ -21,7 +21,8 @@ store-sales/
 ├── figures/            # EDA、消融对比与 SHAP 报告配图
 ├── notebooks/          # 交互式数据探索、清洗与特征工程验证 (.ipynb)
 │   ├── 01_eda_and_diagnosis.ipynb
-│   └── 02_data_engineering_preview.ipynb
+│   ├── 02_data_engineering_preview.ipynb
+│   └── 03_v02_domain_features.ipynb
 ├── reports/            # 课程项目报告与实验指标文档 (.md / .json)
 ├── src/                # 模块化特征流水线、滚动 CV 训练与提交复现 (.py)
 │   ├── __init__.py
@@ -29,7 +30,9 @@ store-sales/
 │   ├── check_data.py   # 自动解压与原始数据完整性校验
 │   ├── eda.py          # 批量 EDA 统计与 300-DPI 报告配图生成
 │   ├── data_utils.py   # 4 折 16 天滚动时序 CV、评估指标与数据加载
-│   └── train_baseline.py  # v0.1 LightGBM 基线训练与提交生成
+│   ├── features_v02.py # v0.2 经贸领域特征工程 (原油/发薪日/去重假期/促销溢出)
+│   ├── train_baseline.py   # v0.1 LightGBM 基线训练与提交生成
+│   └── train_v02_domain.py # v0.2 经贸特征消融训练与提交生成
 ├── submissions/        # Kaggle 提交文件 (.csv)
 ├── .gitignore
 ├── requirements.txt
@@ -50,6 +53,6 @@ python src/check_data.py
 | Version | Description | Local CV (Rolling RMSLE) | Kaggle Public LB | Notes |
 | :--- | :--- | :---: | :---: | :--- |
 | `v0.1` | Baseline (LightGBM + 基础日历特征) | `0.39314` (Fold 4: `0.41180`) | `0.43277` | 4-Fold Rolling 16d CV, 17 基础特征 |
-| `v0.2` | + 经贸特征（油价传导/发薪日/调休假期/促销） | - | - | 待运行 |
+| `v0.2` | + 经贸特征（油价传导/发薪日/调休假期/促销 + 2015+ 完整促销期对齐） | `0.39261` (Fold 4: `0.40130`) | `0.42244` | 68 维特征，Public LB 大幅下降 `-0.01033`（未滤 2013–14 促销缺失期 OOF 为 `0.39846`） |
 | `v0.3` | + 滚动滞后特征 & 地震期/开业前处理 | - | - | 待运行 |
 | `v0.4` | + Hybrid（线性趋势 + GBDT + 深度时序模型融合） | - | - | 待运行 |
