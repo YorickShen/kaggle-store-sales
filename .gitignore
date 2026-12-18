@@ -15,8 +15,9 @@ submissions/*.csv
 *.joblib
 *.model
 
-# Python & Jupyter
+# Python & Jupyter & CatBoost temp logs
 __pycache__/
+catboost_info/
 *.py[cod]
 *$py.class
 .ipynb_checkpoints/
