@@ -1,66 +1,104 @@
 # Kaggle Store Sales — Time Series Forecasting
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
-> **Metric**: Root Mean Squared Logarithmic Error (RMSLE)
+> **Evaluation Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
+> **Best Result**: **4-Fold Rolling OOF RMSLE = `0.37835`** ｜ **Kaggle Public LB = `0.40021`** (`-0.03256` vs. Baseline `0.43277`)
 
-## 1. 项目目标 (Project Objective)
+![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
-本项目围绕厄瓜多尔连锁商超集团 **Corporación Favorita** 54 家门店 × 33 个商品品类的 16 天日销售额预测展开，结合**机器学习与经贸宏观特征工程**，系统探索：
-- 国际原油价格（`oil.csv`）对资源依赖型经济体消费需求的滞后传导效应；
-- 厄瓜多尔双周发薪日效应（每月 15 日与月末）及商品促销弹性；
-- 节假日与调休规则（`transferred` / `Work Day` / `Local` / `Regional`）及 2016-04-16 7.8 级地震外生冲击建模；
-- 严格滚动时间窗交叉验证（Rolling 16-Day CV）、线性趋势 + GBDT/深度学习混合架构与 SHAP 经贸可解释性分析。
+## 1. 项目亮点 (Highlights)
 
-## 2. 目录结构 (Directory Layout)
+本项目围绕厄瓜多尔最大连锁商超集团 **Corporación Favorita** 54 家门店 × 33 个商品品类（1,782 条时间序列、300 万+ 样本）未来 16 天日销售额预测展开，采用 **「`notebooks/*.ipynb` 交互式数据工程验证 + `src/*.py` 模块化训练复现」** 的混合工程架构：
+
+- **经贸与业务规律深度融合**：系统建模国际原油价格（`oil.csv`）滞后传导、厄瓜多尔公共部门双周发薪日脉冲（每月 15 日与月末）、按门店所属州/市去重对齐的节假日与调休规则（`transferred` / `Work Day`）、商品促销跨店引流溢出、8 家新开业门店前导零掩码、2016-04-16 7.8 级大地震脉冲剔除，以及安第斯山区 **8 月返校季（Back-to-School）** 极值季节性路由。
+- **零未来信息泄露保证**：补齐每年 12 月 25 日圣诞闭店日构建无断点日历网格，设计 **四段分步长特征引擎 (`L ∈ {2, 7, 14, 16}`)**，并在 Notebook 中通过**逐比特零泄露数学单元测试（抹除验证起点后全部目标值重算，`max_abs_diff == 0.0`）**。
+- **跨范式 GPU 异构混合（Hybrid Ensemble）**：融合 **1,782 条单序列指数加权计量岭回归 (`Per-Series Ridge`)** + **分步长与跨年全局梯度提升树 (`LightGBM` + `XGBoost CUDA GPU` + `CatBoost CUDA GPU`)** + **深度残差神经网络 (`Residual MLP`)**，在对数空间通过留一折交叉验证（LOFO CV）求解单纯形凸优化权重。
+- **TreeSHAP 经贸可解释性**：定量拆解促销边际收益递减弹性（平均乘数拉升 **+133.73%**）与双周发薪日净消费脉冲（控制星期与促销后仍带来 **+5.17%** 净增量）。
+
+![TreeSHAP Attribution](figures/08_shap_feature_attribution.png)
+
+---
+
+## 2. 实验追踪与消融总表 (Experiment Tracking & Ablation Study)
+
+所有实验统一在 **4 折连续不重叠 16 天滚动起点验证集（Rolling-Origin CV：`2017-06-13 ~ 2017-08-15`，共 114,048 条验证样本）** 下严格评测：
+
+| Version | Pipeline & Controlled Improvements | Local 4-Fold OOF RMSLE | Fold 4 (`07-31~08-15`) | **Kaggle Public LB** | Notes |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| `v0.1` | **Baseline**: LightGBM + 17 基础日历与门店特征 (`2013+`) | `0.39314` | `0.41180` | `0.43277` | 基础时序 CV 基准线 |
+| `v0.2` | **+ Domain FE**: 68 维经贸特征（原油传导/发薪日/去重假期/促销溢出）+ `2015+` 有效促销期对齐 | `0.39261` | `0.40130` | `0.42244` | Public LB 直降 **`-0.01033`**（未滤 2013–14 促销缺失期 OOF 为 `0.39846`） |
+| `v0.3` | **+ Calendar-Exact Lags & Cleaning**: 108 维无断点日历滞后 (`lag>=16`) + 客流滞后 + 开业/地震过滤 + 30d 零值后处理 | `0.38274` | `0.39077` | `0.40496` | 逐比特零泄露断言通过，Public LB 再降 **`-0.01748`** |
+| **`v0.4`** | **+ Multi-Horizon GPU Hybrid**: 四段分步长 (`L∈{2,7,14,16}`) + 计量 Ridge + LGBM + XGB-GPU + Cat-GPU + 残差 MLP + 8 月返校季路由 | **`0.37835`** | **`0.38426`** | **`0.40021`** | 8 模型 LOFO 凸优化融合，全步长桶一致超越 `v0.3`，**累计线上大降 `-0.03256`** |
+
+---
+
+## 3. 目录结构 (Directory Layout)
 
 ```text
 store-sales/
 ├── data/
-│   ├── raw/            # 原始数据集 (7 个 CSV，已通过 .gitignore 忽略)
-│   └── processed/      # 清洗与特征工程后的 Parquet 缓存
-├── figures/            # EDA、消融对比与 SHAP 报告配图
-├── notebooks/          # 交互式数据探索、清洗与特征工程验证 (.ipynb)
+│   ├── raw/            # 原始数据集 (7 个 CSV，已由 .gitignore 忽略)
+│   └── processed/      # OOF 与测试集预测 Parquet 缓存 (已由 .gitignore 忽略)
+├── figures/            # 10 张 300-DPI 高清 EDA、消融、SHAP 与融合分析图 (01~10)
+├── notebooks/          # 交互式数据探索、清洗、零泄露断言与 SHAP 分析 (.ipynb 已执行带输出)
 │   ├── 01_eda_and_diagnosis.ipynb
 │   ├── 02_data_engineering_preview.ipynb
 │   ├── 03_v02_domain_features.ipynb
-│   └── 04_v03_lags_and_zero_leakage.ipynb
-│   └── 05_v04_multi_horizon_and_hybrid.ipynb
-├── reports/            # 课程项目报告与实验指标文档 (.md / .json)
-├── src/                # 模块化特征流水线、滚动 CV 训练与提交复现 (.py)
+│   ├── 04_v03_lags_and_zero_leakage.ipynb
+│   ├── 05_v04_multi_horizon_and_hybrid.ipynb
+│   └── 06_shap_economic_explainability.ipynb
+├── reports/            # 完整课程项目报告与各版本指标 JSON
+│   ├── eda_report.md
+│   ├── project_report.md       # 完整课程提交级项目报告文档
+│   ├── eda_summary.json
+│   ├── v01_baseline_metrics.json
+│   ├── v02_domain_metrics.json
+│   ├── v03_lags_metrics.json
+│   ├── v04_hybrid_metrics.json
+│   └── shap_summary.json
+├── src/                # 模块化特征流水线、滚动 CV 训练与融合复现脚本 (.py)
 │   ├── __init__.py
-│   ├── config.py       # 路径、日期边界与全局配置
-│   ├── check_data.py   # 自动解压与原始数据完整性校验
-│   ├── eda.py          # 批量 EDA 统计与 300-DPI 报告配图生成
-│   ├── data_utils.py   # 4 折 16 天滚动时序 CV、评估指标与数据加载
-│   ├── features_v02.py # v0.2 经贸领域特征工程 (原油/发薪日/去重假期/促销溢出)
-│   ├── features_v03.py # v0.3 完整日历网格滞后 (lag>=16)、客流滞后与开业/地震清洗
-│   ├── features_v04.py # v0.4 四段分步长起点锚定特征引擎 (L in {2, 7, 14, 16})
-│   ├── train_baseline.py      # v0.1 LightGBM 基线训练与提交生成
-│   ├── train_v02_domain.py    # v0.2 经贸特征消融训练与提交生成
-│   ├── train_v03_lags.py      # v0.3 滞后特征 + 零值窗口校准训练与提交生成
-│   ├── train_v04_hybrid.py    # v0.4 多步长异构模型 (Ridge/LGBM/XGB-GPU/Cat-GPU/MLP) 训练
-│   ├── refine_v04_hybrid.py   # v0.4 补齐 2015+ 全局 GPU XGBoost & CatBoost 跨年周期模型
-│   └── finalize_v04_blend.py  # v0.4 LOFO 凸优化融合 + 8 月返校季路由与提交生成
-├── submissions/        # Kaggle 提交文件 (.csv)
+│   ├── config.py
+│   ├── check_data.py
+│   ├── eda.py
+│   ├── data_utils.py
+│   ├── features_v02.py
+│   ├── features_v03.py
+│   ├── features_v04.py
+│   ├── train_baseline.py
+│   ├── train_v02_domain.py
+│   ├── train_v03_lags.py
+│   ├── train_v04_hybrid.py
+│   ├── refine_v04_hybrid.py
+│   ├── finalize_v04_blend.py
+│   └── shap_and_ablation.py
+├── submissions/        # Kaggle 提交文件 (.csv，已由 .gitignore 忽略)
 ├── .gitignore
 ├── requirements.txt
 └── README.md
 ```
 
-## 3. 快速开始 (Quick Start)
+---
 
-1. 从 Kaggle 赛题页面的 **Data** 标签页下载 `store-sales-time-series-forecasting.zip`，放入 `data/raw/` 目录（或解压后的 7 个 `.csv` 文件直接放入 `data/raw/`）。
-2. 运行数据检查脚本（若存在 zip 会自动解压并校验 7 个必需文件）：
+## 4. 环境配置与复现指南 (Quick Start & Reproduction)
 
 ```bash
+# 1. 创建环境并安装依赖
+conda create -y -n store-sales python=3.11
+conda activate store-sales
+pip install -r requirements.txt
+
+# 2. 下载并校验原始数据 (需配置 ~/.kaggle/kaggle.json)
+kaggle competitions download -c store-sales-time-series-forecasting -p data/raw
 python src/check_data.py
+
+# 3. 依次复现 EDA、v0.1 ~ v0.4 训练融合与 Stage 5 TreeSHAP 分析
+python src/eda.py
+python src/train_baseline.py
+python src/train_v02_domain.py
+python src/train_v03_lags.py
+python src/train_v04_hybrid.py
+python src/refine_v04_hybrid.py
+python src/finalize_v04_blend.py
+python src/shap_and_ablation.py --lb-v04 0.40021
 ```
-
-## 4. 实验追踪表 (Experiment Tracking)
-
-| Version | Description | Local CV (Rolling RMSLE) | Kaggle Public LB | Notes |
-| :--- | :--- | :---: | :---: | :--- |
-| `v0.1` | Baseline (LightGBM + 基础日历特征) | `0.39314` (Fold 4: `0.41180`) | `0.43277` | 4-Fold Rolling 16d CV, 17 基础特征 |
-| `v0.2` | + 经贸特征（油价传导/发薪日/调休假期/促销 + 2015+ 完整促销期对齐） | `0.39261` (Fold 4: `0.40130`) | `0.42244` | 68 维特征，Public LB 大幅下降 `-0.01033`（未滤 2013–14 促销缺失期 OOF 为 `0.39846`） |
-| `v0.3` | + 完整日历滞后 (`lag>=16`) & 客流滞后 & 地震/开业清洗 & 30d 零值后处理 | `0.38274` (Fold 4: `0.39077`) | `0.40496` | 108 维特征 + 逐比特零泄露断言，Public LB 再降 `-0.01748`（累计 `-0.02781`） |
-| `v0.4` | + Multi-Horizon (`L∈{2,7,14,16}`) + Hybrid（计量 Ridge + LGBM + XGB-GPU + Cat-GPU + 残差 MLP + 8 月返校季路由） | `0.37835` (Fold 4: `0.38426`) | `0.40021` | 8 模型 LOFO 凸优化融合，全步长桶一致超越 `v0.3`，累计线上直降 `-0.03256` |
