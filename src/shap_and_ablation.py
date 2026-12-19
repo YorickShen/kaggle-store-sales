@@ -31,7 +31,7 @@ if __package__ is None or __package__ == "":
 
 from src.config import DATA_PROCESSED_DIR, FIGURES_DIR, REPORTS_DIR, SEED
 from src.data_utils import get_rolling_cv_folds, load_raw_tables, rmsle
-from src.features_v03 import build_v03_lag_frame
+from src.features_lags import build_v03_lag_frame
 
 sns.set_theme(style="whitegrid", context="notebook")
 plt.rcParams["figure.dpi"] = 150

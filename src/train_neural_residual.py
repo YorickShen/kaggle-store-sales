@@ -10,8 +10,8 @@ Two-stage neural decomposition inspired by top Store Sales neural architectures:
            refine forecasts on [eval_start .. eval_end].
 
 Outputs:
-  - data/processed/oof_v06b_res_nn.csv
-  - data/processed/test_v06b_res_nn.csv
+  - data/processed/oof_neural_residual.csv
+  - data/processed/test_neural_residual.csv
 """
 
 from __future__ import annotations
@@ -468,14 +468,14 @@ def main() -> None:
 
     oof_df = pd.concat(oof_rows, ignore_index=True)
     print(f"4-Fold OOF ResNN: {rmsle(oof_df['sales'], oof_df['pred_v06b_res_nn']):.5f}", flush=True)
-    oof_df.to_csv(DATA_PROCESSED_DIR / "oof_v06b_res_nn.csv", index=False)
+    oof_df.to_csv(DATA_PROCESSED_DIR / "oof_neural_residual.csv", index=False)
 
     tr_end = int(data["train_end_idx"])
     te_start = tr_end + 1
     te_end = te_start + HORIZON - 1
     pred_te = train_eval_residual_calendar(data, tr_end, tr_end, device).ravel()
     id_te = data["test_id_grid"][te_start : te_end + 1].ravel()
-    pd.DataFrame({"id": id_te, "pred_v06b_res_nn": pred_te}).to_csv(DATA_PROCESSED_DIR / "test_v06b_res_nn.csv", index=False)
+    pd.DataFrame({"id": id_te, "pred_v06b_res_nn": pred_te}).to_csv(DATA_PROCESSED_DIR / "test_neural_residual.csv", index=False)
     print(f"Saved v06b_res_nn Test | Total={time.time()-t0:.1f}s", flush=True)
 
 

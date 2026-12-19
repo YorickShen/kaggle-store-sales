@@ -6,8 +6,8 @@ Trains 3 diverse neural architectures on repaired panel_tensors.npz across 4 Rol
   3. PanelHurdleResidualNet: causal multi-scale & promo-bin summary MLP/ResNet with Entity Embeddings + Hurdle heads
 
 Outputs:
-  - data/processed/oof_v06_neural.parquet
-  - data/processed/test_v06_neural.parquet
+  - data/processed/oof_neural.csv
+  - data/processed/test_neural.csv
 """
 
 from __future__ import annotations
@@ -729,7 +729,7 @@ def main() -> None:
     print("\n=== v0.6 PyTorch Neural 4-Fold OOF Summary ===", flush=True)
     for col in ["pred_v06_nn_spline", "pred_v06_nn_seqgru", "pred_v06_nn_hurdle", "pred_v06_nn_mean"]:
         print(f"  {col}: {rmsle(y_all, oof_df[col].to_numpy()):.5f}", flush=True)
-    oof_df.to_csv(DATA_PROCESSED_DIR / "oof_v06_neural.csv", index=False)
+    oof_df.to_csv(DATA_PROCESSED_DIR / "oof_neural.csv", index=False)
 
     # Full test
     tt0 = time.time()
@@ -752,7 +752,7 @@ def main() -> None:
             "pred_v06_nn_mean": pm,
         }
     )
-    test_df.to_csv(DATA_PROCESSED_DIR / "test_v06_neural.csv", index=False)
+    test_df.to_csv(DATA_PROCESSED_DIR / "test_neural.csv", index=False)
     print(f"Saved v0.6 Neural Test ({time.time()-tt0:.1f}s) | Total={time.time()-t0:.1f}s", flush=True)
 
 

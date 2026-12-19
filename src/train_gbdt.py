@@ -3,8 +3,8 @@
 Trains Direct + Hurdle (P(y>0) * E[log1p(y)|y>0]) models on CausalPanelEngine
 with closed-store masking, promo-bin conditional expectations, and 2017-08-16
 promotion anomaly repair. Outputs:
-  - data/processed/oof_v05_panel_gbdt.parquet
-  - data/processed/test_v05_panel_gbdt.parquet
+  - data/processed/oof_gbdt.parquet
+  - data/processed/test_gbdt.parquet
 """
 
 from __future__ import annotations
@@ -363,7 +363,7 @@ def main() -> None:
     for col in [c for c in oof_df.columns if c.startswith("pred_v05_")]:
         print(f"  {col}: {rmsle(y_all, oof_df[col].to_numpy()):.5f}", flush=True)
 
-    oof_path = DATA_PROCESSED_DIR / "oof_v05_panel_gbdt.parquet"
+    oof_path = DATA_PROCESSED_DIR / "oof_gbdt.parquet"
     oof_df.to_parquet(oof_path, index=False)
     print(f"Saved OOF -> {oof_path}", flush=True)
 
@@ -394,7 +394,7 @@ def main() -> None:
         }
     )
     test_df["pred_v05_mean"] = np.expm1(np.mean([np.log1p(test_preds[k]) for k in test_preds], axis=0))
-    test_path = DATA_PROCESSED_DIR / "test_v05_panel_gbdt.parquet"
+    test_path = DATA_PROCESSED_DIR / "test_gbdt.parquet"
     test_df.to_parquet(test_path, index=False)
     print(f"Saved Test -> {test_path} ({time.time()-tt0:.1f}s) | Total elapsed: {time.time()-t0:.1f}s", flush=True)
 

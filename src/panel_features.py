@@ -20,7 +20,7 @@ import pandas as pd
 import polars as pl
 
 from src.config import TEST_END, TRAIN_START
-from src.features_v02 import (
+from src.features_calendar import (
     build_oil_features,
     build_payday_and_cyclical_calendar,
     build_store_holiday_features,

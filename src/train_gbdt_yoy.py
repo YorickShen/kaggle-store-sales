@@ -4,8 +4,8 @@ Fixes the August Back-to-School under-sampling in v0.5 by sampling stride=1 orig
 from the exact same calendar window 1 year ago ([cutoff-385 .. cutoff-345]) and stride=2
 from 2 years ago ([cutoff-750 .. cutoff-710]), alongside dense recent origins.
 Outputs:
-  - data/processed/oof_v06b_dense_xgb.parquet
-  - data/processed/test_v06b_dense_xgb.parquet
+  - data/processed/oof_gbdt_yoy.parquet
+  - data/processed/test_gbdt_yoy.parquet
 """
 
 from __future__ import annotations
@@ -221,7 +221,7 @@ def main() -> None:
         f"hur={rmsle(y_all, oof_df['pred_v06b_xgb_yoy_hur']):.5f}",
         flush=True,
     )
-    oof_df.to_parquet(DATA_PROCESSED_DIR / "oof_v06b_dense_xgb.parquet", index=False)
+    oof_df.to_parquet(DATA_PROCESSED_DIR / "oof_gbdt_yoy.parquet", index=False)
 
     # Full test
     tt0 = time.time()
@@ -242,7 +242,7 @@ def main() -> None:
 
     te_preds = fit_predict_xgb_pair(X_tr_df, y_tr, w_tr, X_te_df, y_ev=None)
     test_df = pd.DataFrame({"id": meta_te["id"], **te_preds})
-    test_df.to_parquet(DATA_PROCESSED_DIR / "test_v06b_dense_xgb.parquet", index=False)
+    test_df.to_parquet(DATA_PROCESSED_DIR / "test_gbdt_yoy.parquet", index=False)
     print(f"Saved v06b test ({time.time()-tt0:.1f}s) | Total={time.time()-t0:.1f}s", flush=True)
 
 
