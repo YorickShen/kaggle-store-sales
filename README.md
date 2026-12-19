@@ -2,7 +2,7 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Evaluation Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Result**: **4-Fold Rolling OOF RMSLE = `0.37835`** ｜ **Kaggle Public LB = `0.40021`** (`-0.03256` vs. Baseline `0.43277`)
+> **Best Result**: **4-Fold LOFO OOF RMSLE = `0.37833` (`In-Sample Blend = 0.37677`)** ｜ **Kaggle Public LB = `0.37144`** (**`-0.06133`** vs. Baseline `0.43277`, **`-0.02877`** vs. `v0.4` `0.40021`)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
@@ -28,7 +28,10 @@
 | `v0.1` | **Baseline**: LightGBM + 17 基础日历与门店特征 (`2013+`) | `0.39314` | `0.41180` | `0.43277` | 基础时序 CV 基准线 |
 | `v0.2` | **+ Domain FE**: 68 维经贸特征（原油传导/发薪日/去重假期/促销溢出）+ `2015+` 有效促销期对齐 | `0.39261` | `0.40130` | `0.42244` | Public LB 直降 **`-0.01033`**（未滤 2013–14 促销缺失期 OOF 为 `0.39846`） |
 | `v0.3` | **+ Calendar-Exact Lags & Cleaning**: 108 维无断点日历滞后 (`lag>=16`) + 客流滞后 + 开业/地震过滤 + 30d 零值后处理 | `0.38274` | `0.39077` | `0.40496` | 逐比特零泄露断言通过，Public LB 再降 **`-0.01748`** |
-| **`v0.4`** | **+ Multi-Horizon GPU Hybrid**: 四段分步长 (`L∈{2,7,14,16}`) + 计量 Ridge + LGBM + XGB-GPU + Cat-GPU + 残差 MLP + 8 月返校季路由 | **`0.37835`** | **`0.38426`** | **`0.40021`** | 8 模型 LOFO 凸优化融合，全步长桶一致超越 `v0.3`，**累计线上大降 `-0.03256`** |
+| **`v0.4`** | **+ Multi-Horizon GPU Hybrid**: 四段分步长 (`L∈{2,7,14,16}`) + 计量 Ridge + LGBM + XGB-GPU + Cat-GPU + 残差 MLP + 8 月返校季路由 | `0.37835` | `0.38426` | `0.40021` | 8 模型 LOFO 凸优化融合，全步长桶一致超越 `v0.3`（但未修复 `2017-08-16` 促销异常与 2016 闭店 `lag_364=0`） |
+| `v0.5` | **+ Causal Panel Hurdle/Direct GBDTs**: `CausalPanelEngine` 前缀和 + 闭店掩码 + 促销分箱条件期望 + `2017-08-16` 促销修复 | `0.38151` | `0.39631` | — | 5 路均值（`xgb_hur=0.38178`、`lgb_hur=0.38258`），Fold 1–3 全面超越 `v0.3/v0.4` |
+| `v0.6` | **+ PyTorch CUDA Neural + Dense-YoY**: `v0.4` + `v0.5` + `AdaptiveCalendarSpline` / `DirectSeqConvGRU` / `PanelHurdleResidualNet` / `Dense-YoY XGB` / `ResidualCalendarNet`（异常切片回退） | `0.37833` | `0.38899` | `0.37189` | 替换 `2017-08-16` 与 `Store 18/25` 共 2,772 行异常切片，Public LB 直降 **`-0.02832`** |
+| **`v0.6 (clean-only)`** | **100% Repaired `v0.5 + v0.6 + v0.6b` Consensus**（`0% v0.4`，彻底消除 `2017-08-16` 外溢污染） | `0.38145` | `0.39759` | **`0.37144`** | Public LB 再降 **`-0.00045`**，较 `v0.4` 累计大降 **`-0.02877`** |
 
 ---
 
