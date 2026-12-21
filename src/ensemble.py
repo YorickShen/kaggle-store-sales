@@ -64,6 +64,11 @@ def main() -> None:
         action="store_true",
         help="When --nn-suffix is set, include both baseline oof_neural.csv and oof_neural<suffix>.csv.",
     )
+    parser.add_argument(
+        "--v08",
+        action="store_true",
+        help="Include v0.8 Dense-YoY GBDT (XGB3s/LGB/Tweedie/Cat) and v0.8 5-seed SWA Neural models.",
+    )
     args = parser.parse_args()
     nn_suf = args.nn_suffix
 
@@ -78,6 +83,17 @@ def main() -> None:
     te_gbdt = pd.read_parquet(DATA_PROCESSED_DIR / "test_gbdt.parquet")
     te_yoy = pd.read_parquet(DATA_PROCESSED_DIR / "test_gbdt_yoy.parquet")
     te_res = pd.read_csv(DATA_PROCESSED_DIR / "test_neural_residual.csv")
+
+    extra_sources: list[tuple[pd.DataFrame, pd.DataFrame]] = []
+    if args.v08:
+        oof_yoy8 = DATA_PROCESSED_DIR / "oof_gbdt_yoy_v08.parquet"
+        te_yoy8 = DATA_PROCESSED_DIR / "test_gbdt_yoy_v08.parquet"
+        if oof_yoy8.exists() and te_yoy8.exists():
+            extra_sources.append((pd.read_parquet(oof_yoy8), pd.read_parquet(te_yoy8)))
+        oof_nn8 = DATA_PROCESSED_DIR / "oof_neural_v08.csv"
+        te_nn8 = DATA_PROCESSED_DIR / "test_neural_v08.csv"
+        if oof_nn8.exists() and te_nn8.exists():
+            extra_sources.append((pd.read_csv(oof_nn8), pd.read_csv(te_nn8)))
 
     nn_sources: list[tuple[pd.DataFrame, pd.DataFrame]] = []
     if args.include_both and nn_suf:
@@ -115,7 +131,14 @@ def main() -> None:
         oof = oof.merge(oof_nn_df[["id"] + cols], on="id", how="inner")
         test = test.merge(te_nn_df[["id"] + cols], on="id", how="inner")
 
-    model_cols = gbdt_cols + yoy_cols + nn_cols + res_cols
+    extra_cols: list[str] = []
+    for oof_ex_df, te_ex_df in extra_sources:
+        cols = [c for c in oof_ex_df.columns if c.startswith("pred_") and not c.endswith("_mean")]
+        extra_cols.extend(cols)
+        oof = oof.merge(oof_ex_df[["id"] + cols], on="id", how="inner")
+        test = test.merge(te_ex_df[["id"] + cols], on="id", how="inner")
+
+    model_cols = gbdt_cols + yoy_cols + nn_cols + res_cols + extra_cols
     assert len(oof) == len(oof_gbdt), f"OOF merge mismatch: {len(oof)} vs {len(oof_gbdt)}"
     assert len(test) == len(te_pd), f"Test merge mismatch: {len(test)} vs {len(te_pd)}"
 
@@ -124,7 +147,7 @@ def main() -> None:
     Z_oof = np.log1p(np.clip(oof[model_cols].to_numpy(dtype=np.float64), 0.0, None))
     Z_test = np.log1p(np.clip(test[model_cols].to_numpy(dtype=np.float64), 0.0, None))
 
-    tag = f"both{nn_suf}" if (args.include_both and nn_suf) else (nn_suf.lstrip("_") if nn_suf else "baseline")
+    tag = "v08" if args.v08 else (f"both{nn_suf}" if (args.include_both and nn_suf) else (nn_suf.lstrip("_") if nn_suf else "baseline"))
     print(f"=== Individual Model 4-Fold OOF RMSLE [{tag}] ===")
     for j, c in enumerate(model_cols):
         print(f"  {c:26s}: {rmsle(y_all, np.expm1(Z_oof[:, j])):.5f}")
@@ -172,7 +195,8 @@ def main() -> None:
         inact_te,
     )
 
-    out_sub = SUBMISSIONS_DIR / (f"submission_{tag}.csv" if nn_suf else "submission_best.csv")
+    write_new = bool(nn_suf or args.v08)
+    out_sub = SUBMISSIONS_DIR / (f"submission_{tag}.csv" if write_new else "submission_best.csv")
     validate_and_save_submission(
         test_ids=test["id"].to_numpy(dtype=np.int64),
         preds=test_sales,
@@ -189,7 +213,7 @@ def main() -> None:
         "weights": {c: float(w) for c, w in zip(model_cols, w_full)},
         "individual_oof": {c: float(rmsle(y_all, np.expm1(Z_oof[:, j]))) for j, c in enumerate(model_cols)},
     }
-    out_sum = REPORTS_DIR / (f"ensemble_summary_{tag}.json" if nn_suf else "ensemble_summary.json")
+    out_sum = REPORTS_DIR / (f"ensemble_summary_{tag}.json" if write_new else "ensemble_summary.json")
     out_sum.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Saved summary -> {out_sum}")
 
