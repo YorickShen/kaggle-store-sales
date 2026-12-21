@@ -13,6 +13,7 @@ Outputs:
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from datetime import date
@@ -51,39 +52,70 @@ def fit_simplex_weights(Z_models: np.ndarray, z_true: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="LOFO Convex Ensemble over GBDT + PyTorch Neural models.")
+    parser.add_argument(
+        "--nn-suffix",
+        type=str,
+        default="",
+        help="Optional suffix for neural OOF/Test CSVs (e.g. '_v07'). When set, writes _v07 outputs without overwriting baseline.",
+    )
+    parser.add_argument(
+        "--include-both",
+        action="store_true",
+        help="When --nn-suffix is set, include both baseline oof_neural.csv and oof_neural<suffix>.csv.",
+    )
+    args = parser.parse_args()
+    nn_suf = args.nn_suffix
+
     tables = load_raw_tables()
     tr_pl = tables["train"]
     te_pd = tables["test"].to_pandas()[["id", "store_nbr", "family", "onpromotion"]]
 
     oof_gbdt = pd.read_parquet(DATA_PROCESSED_DIR / "oof_gbdt.parquet")
     oof_yoy = pd.read_parquet(DATA_PROCESSED_DIR / "oof_gbdt_yoy.parquet")
-    oof_nn = pd.read_csv(DATA_PROCESSED_DIR / "oof_neural.csv")
     oof_res = pd.read_csv(DATA_PROCESSED_DIR / "oof_neural_residual.csv")
 
     te_gbdt = pd.read_parquet(DATA_PROCESSED_DIR / "test_gbdt.parquet")
     te_yoy = pd.read_parquet(DATA_PROCESSED_DIR / "test_gbdt_yoy.parquet")
-    te_nn = pd.read_csv(DATA_PROCESSED_DIR / "test_neural.csv")
     te_res = pd.read_csv(DATA_PROCESSED_DIR / "test_neural_residual.csv")
+
+    nn_sources: list[tuple[pd.DataFrame, pd.DataFrame]] = []
+    if args.include_both and nn_suf:
+        nn_sources.append((
+            pd.read_csv(DATA_PROCESSED_DIR / "oof_neural.csv"),
+            pd.read_csv(DATA_PROCESSED_DIR / "test_neural.csv"),
+        ))
+    nn_oof_name = f"oof_neural{nn_suf}.csv"
+    nn_te_name = f"test_neural{nn_suf}.csv"
+    nn_sources.append((
+        pd.read_csv(DATA_PROCESSED_DIR / nn_oof_name),
+        pd.read_csv(DATA_PROCESSED_DIR / nn_te_name),
+    ))
 
     gbdt_cols = [c for c in oof_gbdt.columns if c.startswith("pred_") and not c.endswith("_mean")]
     yoy_cols = [c for c in oof_yoy.columns if c.startswith("pred_") and not c.endswith("_mean")]
-    nn_cols = [c for c in oof_nn.columns if c.startswith("pred_") and not c.endswith("_mean")]
     res_cols = [c for c in oof_res.columns if c.startswith("pred_")]
-    model_cols = gbdt_cols + yoy_cols + nn_cols + res_cols
 
     oof = (
         oof_gbdt[["id", "fold", "sales"] + gbdt_cols]
         .merge(oof_yoy[["id"] + yoy_cols], on="id", how="inner")
-        .merge(oof_nn[["id"] + nn_cols], on="id", how="inner")
         .merge(oof_res[["id"] + res_cols], on="id", how="inner")
     )
     test = (
         te_pd
         .merge(te_gbdt[["id"] + gbdt_cols], on="id", how="inner")
         .merge(te_yoy[["id"] + yoy_cols], on="id", how="inner")
-        .merge(te_nn[["id"] + nn_cols], on="id", how="inner")
         .merge(te_res[["id"] + res_cols], on="id", how="inner")
     )
+
+    nn_cols: list[str] = []
+    for oof_nn_df, te_nn_df in nn_sources:
+        cols = [c for c in oof_nn_df.columns if c.startswith("pred_") and not c.endswith("_mean")]
+        nn_cols.extend(cols)
+        oof = oof.merge(oof_nn_df[["id"] + cols], on="id", how="inner")
+        test = test.merge(te_nn_df[["id"] + cols], on="id", how="inner")
+
+    model_cols = gbdt_cols + yoy_cols + nn_cols + res_cols
     assert len(oof) == len(oof_gbdt), f"OOF merge mismatch: {len(oof)} vs {len(oof_gbdt)}"
     assert len(test) == len(te_pd), f"Test merge mismatch: {len(test)} vs {len(te_pd)}"
 
@@ -92,7 +124,8 @@ def main() -> None:
     Z_oof = np.log1p(np.clip(oof[model_cols].to_numpy(dtype=np.float64), 0.0, None))
     Z_test = np.log1p(np.clip(test[model_cols].to_numpy(dtype=np.float64), 0.0, None))
 
-    print("=== Individual Model 4-Fold OOF RMSLE ===")
+    tag = f"both{nn_suf}" if (args.include_both and nn_suf) else (nn_suf.lstrip("_") if nn_suf else "baseline")
+    print(f"=== Individual Model 4-Fold OOF RMSLE [{tag}] ===")
     for j, c in enumerate(model_cols):
         print(f"  {c:26s}: {rmsle(y_all, np.expm1(Z_oof[:, j])):.5f}")
 
@@ -109,11 +142,22 @@ def main() -> None:
         print(f"LOFO Fold {f} RMSLE: {sc:.5f}")
 
     lofo_rmsle = rmsle(y_all, np.expm1(lofo_z))
-    print(f"\n>>> Clean LOFO 4-Fold OOF RMSLE: {lofo_rmsle:.5f} <<<")
+    print(f"\n>>> [{tag}] LOFO 4-Fold OOF RMSLE: {lofo_rmsle:.5f} <<<")
 
     w_full = fit_simplex_weights(Z_oof, z_all)
     oof_blend_sales = np.expm1(np.clip(Z_oof @ w_full, 0.0, None))
-    print(f"Full OOF In-Sample Blend RMSLE: {rmsle(y_all, oof_blend_sales):.5f}")
+    in_sample_rmsle = rmsle(y_all, oof_blend_sales)
+    print(f"Full OOF In-Sample Blend RMSLE: {in_sample_rmsle:.5f}")
+
+    base_summary_path = REPORTS_DIR / "ensemble_summary.json"
+    if nn_suf and base_summary_path.exists():
+        base_sum = json.loads(base_summary_path.read_text(encoding="utf-8"))
+        d_lofo = lofo_rmsle - base_sum["lofo_oof_rmsle"]
+        d_ins = in_sample_rmsle - base_sum["in_sample_oof_rmsle"]
+        print(
+            f"Delta vs Baseline: LOFO {d_lofo:+.5f} ({base_sum['lofo_oof_rmsle']:.5f} -> {lofo_rmsle:.5f}) | "
+            f"In-Sample {d_ins:+.5f} ({base_sum['in_sample_oof_rmsle']:.5f} -> {in_sample_rmsle:.5f})"
+        )
 
     print("\nEnsemble Weights:")
     for c, w in sorted(zip(model_cols, w_full), key=lambda x: -x[1]):
@@ -128,7 +172,7 @@ def main() -> None:
         inact_te,
     )
 
-    out_sub = SUBMISSIONS_DIR / "submission_best.csv"
+    out_sub = SUBMISSIONS_DIR / (f"submission_{tag}.csv" if nn_suf else "submission_best.csv")
     validate_and_save_submission(
         test_ids=test["id"].to_numpy(dtype=np.int64),
         preds=test_sales,
@@ -138,13 +182,16 @@ def main() -> None:
     print(f"\nSaved submission -> {out_sub} | mean_pred={test_sales.mean():.3f}")
 
     summary = {
+        "tag": tag,
         "lofo_oof_rmsle": float(lofo_rmsle),
-        "in_sample_oof_rmsle": float(rmsle(y_all, oof_blend_sales)),
+        "in_sample_oof_rmsle": float(in_sample_rmsle),
         "fold_scores": fold_scores,
         "weights": {c: float(w) for c, w in zip(model_cols, w_full)},
         "individual_oof": {c: float(rmsle(y_all, np.expm1(Z_oof[:, j]))) for j, c in enumerate(model_cols)},
     }
-    (REPORTS_DIR / "ensemble_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    out_sum = REPORTS_DIR / (f"ensemble_summary_{tag}.json" if nn_suf else "ensemble_summary.json")
+    out_sum.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"Saved summary -> {out_sum}")
 
 
 if __name__ == "__main__":
