@@ -1,0 +1,41 @@
+{
+  "tag": "v10_final",
+  "public_lb": 0.36942,
+  "kaggle_ref": 60272958,
+  "lofo_oof_raw": 0.37603699323458695,
+  "lofo_oof_post60d": 0.3760313378363825,
+  "lofo_32f_post60d": 0.37078023810033117,
+  "lofo_school_post60d": 0.5166141628449848,
+  "fold_scores": {
+    "fold_1": 0.37288688378564067,
+    "fold_2": 0.3647928272828417,
+    "fold_3": 0.38529912379036646,
+    "fold_4": 0.3808207168866728
+  },
+  "clean_32f_global_weights": {
+    "pred_v10_xgb_hur_all": 0.25092109873125884,
+    "pred_v10_xgb_res_hur": 4.647613166170988e-18,
+    "pred_v10_cat_res_hur": 0.006513208970509359,
+    "pred_v10_xgb_mh_dir": 5.968765700885713e-18,
+    "pred_v10_xgb_mh_hur": 0.07473977764175903,
+    "pred_v10_lgb_mh_dir": 0.0,
+    "pred_v10_cat_mh_dir": 0.03323665161768554,
+    "pred_v10_ridge_hl60": 1.2900836928306503e-18,
+    "pred_v10_ridge_yoy": 0.020625301798432603,
+    "pred_v10_nn_spline_lin": 0.09194509991716285,
+    "pred_v10_nn_dlinear": 0.0,
+    "pred_v10_nn_hurdle_v10": 0.1870628120664037,
+    "pred_v09_xgb_dir_v2": 0.024062846082247236,
+    "pred_v09_xgb_hur_v2": 0.038558143290680524,
+    "pred_v09_cat_hur_v2": 0.10566158881363717,
+    "pred_v08_xgb_yoy_hur": 0.0,
+    "pred_v08_lgb_yoy_hur": 0.0,
+    "pred_v08_cat_yoy_hur": 0.09151458377050263,
+    "pred_v08_nn_spline": 0.0,
+    "pred_v08_nn_hurdle": 1.4345028103375083e-18,
+    "pred_v07_nn_hurdle": 0.07515888729972038
+  },
+  "test_mean": 440.6213295552604,
+  "test_zero_count": 1536,
+  "test_sierra7_school_mean": 296.8376368018424
+}
