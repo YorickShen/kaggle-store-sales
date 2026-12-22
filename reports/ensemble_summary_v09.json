@@ -1,0 +1,31 @@
+{
+  "tag": "v09_pure_deb",
+  "lofo_oof_rmsle": 0.3806544801866101,
+  "in_sample_oof_rmsle": 0.3793683879246703,
+  "fold_scores": {
+    "fold_1": 0.37277,
+    "fold_2": 0.3652,
+    "fold_3": 0.38921,
+    "fold_4": 0.39469
+  },
+  "weights": {
+    "pred_v09_xgb_res": 0.0,
+    "pred_v09_xgb_dir_v2": 0.0,
+    "pred_v09_xgb_hur_v2": 0.4936145633180274,
+    "pred_v09_cat_res": 0.0,
+    "pred_v09_cat_hur_v2": 0.298661355826571,
+    "pred_v09_xgb_res_rec": 0.0,
+    "pred_v09_nn_resmlp_deb": 0.10686559820016005,
+    "pred_v09_nn_swiglu_deb": 0.10085848265524151
+  },
+  "individual_oof": {
+    "pred_v09_xgb_res": 0.38626592095632156,
+    "pred_v09_xgb_dir_v2": 0.38187383641636036,
+    "pred_v09_xgb_hur_v2": 0.3807161217706359,
+    "pred_v09_cat_res": 0.3855221686759347,
+    "pred_v09_cat_hur_v2": 0.3819696268940694,
+    "pred_v09_xgb_res_rec": 0.38845940566693976,
+    "pred_v09_nn_resmlp_deb": 0.3974349902336972,
+    "pred_v09_nn_swiglu_deb": 0.3981057299988482
+  }
+}

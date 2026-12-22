@@ -1,0 +1,27 @@
+{
+  "tag": "v09_best_gbdt_plus_v08nn",
+  "lofo_oof_rmsle": 0.3802223419463069,
+  "lofo_no_sch_rmsle": 0.37090209040403954,
+  "fold_scores": {
+    "fold_1": 0.37342,
+    "fold_2": 0.36605,
+    "fold_3": 0.38572,
+    "fold_4": 0.39504
+  },
+  "weights": {
+    "pred_v09_xgb_hur_v2": 0.455986729447698,
+    "pred_v09_xgb_dir_v2": 0.0,
+    "pred_v09_cat_hur_v2": 0.2457394740421309,
+    "pred_v08_nn_hurdle_deb": 0.2316922642649633,
+    "pred_v08_nn_spline": 0.05081637676975092,
+    "pred_v06b_res_nn": 0.01576515547545679
+  },
+  "individual_oof": {
+    "pred_v09_xgb_hur_v2": 0.3807161217706359,
+    "pred_v09_xgb_dir_v2": 0.38187383641636036,
+    "pred_v09_cat_hur_v2": 0.3819696268940694,
+    "pred_v08_nn_hurdle_deb": 0.38836608832303887,
+    "pred_v08_nn_spline": 0.3968842268100383,
+    "pred_v06b_res_nn": 0.41271976578095554
+  }
+}

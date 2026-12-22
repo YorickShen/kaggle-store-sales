@@ -1,0 +1,30 @@
+{
+  "tag": "v09_v08_blend50",
+  "public_lb": 0.37005,
+  "oof_all_rmsle": 0.37889,
+  "oof_no_sch_rmsle": 0.37077,
+  "components": {
+    "v08_debiased_pure": {
+      "weight": 0.5,
+      "public_lb": 0.37029,
+      "oof_all": 0.37898
+    },
+    "v09_best_gbdt_plus_v08nn": {
+      "weight": 0.5,
+      "public_lb": 0.37023,
+      "oof_all": 0.37923,
+      "oof_no_sch": 0.37075
+    }
+  },
+  "ablation_plus15_xgb_res": {
+    "public_lb": 0.37016,
+    "note": "Global 15% v09_xgb_res slightly diluted the 32 non-BTS families (+0.00011)"
+  },
+  "single_models_v09_gbdt_no_sch": {
+    "pred_v09_xgb_hur_v2": 0.37211,
+    "pred_v09_xgb_dir_v2": 0.37248,
+    "pred_v09_cat_hur_v2": 0.37296,
+    "v08_xgb_yoy_hur_ref": 0.37326,
+    "v08_cat_yoy_hur_ref": 0.37362
+  }
+}
