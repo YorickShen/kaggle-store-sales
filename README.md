@@ -2,7 +2,7 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Public LB**: **`0.36942`** (`-0.06335` vs. initial LightGBM baseline `0.43277`, `-0.00063` vs. `v0.9+v0.8` `0.37005`, `-0.00087` vs. `v0.8` `0.37029`, `-0.00202` vs. `v0.6` `0.37144`)
+> **Best Public LB**: **`0.36858`** (`-0.06419` vs. initial LightGBM baseline `0.43277`, `-0.00147` vs. `v0.9+v0.8` `0.37005`, `-0.00286` vs. `v0.6` `0.37144`)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
@@ -21,7 +21,9 @@
 | v0.8 | Dense-YoY 3s XGB + 2s Cat/LGB（CV 对齐轮数）+ 3s SWA `HurdleNet`（LOFO 去偏 `-0.0474`）+ 21d `lam=1.5` `Spline` | `0.37995` (LOFO) / `0.37898` | `0.37029` | `-0.00036` |
 | v0.9+v0.8 | `CausalPanelEngineV2`（169 维）3s XGB/2s Cat Hurdle + `v0.8` Dense-YoY & 去偏 SWA NN 50/50 融合 | `0.37889` (32-fam `0.37077`) | `0.37005` | `-0.00024` |
 | v10_full | `CausalPanelEngineV3`（181 维：洁净修复 `2017-08-16` / 长周末 / Sierra×Costa / LOO 同品类促销）+ Partial-Horizon + 3 桶分步长 GBDT + `DLinear` + `SmoothHurdle` + `DampedLinearSpline` + `Ridge` + `SCHOOL` 专项 + 分层残差 Ridge LOFO | **`0.37576`** (32-fam `0.37070`) | `0.36980` | `-0.00025` |
-| **Current v10_final** | **Clean-21 多样化 Simplex + 分步长 Simplex（`v10_xgb_hur_all` 25.1% / `v10_nn_hurdle_v10` 18.7% / `v09_cat_hur_v2` 10.6% / `v10_nn_spline_lin` 9.2% / `v08_cat_yoy_hur` 9.2% / `v10_ridge_yoy` 2.1%）+ `SCHOOL` `h=1..7 / h=8..16` 步长分段路由 + 修复后 `2017-08-16` 零值后处理** | **`0.37603`** (LOFO, Fold 1 `0.37289`, 32-fam `0.37078`) | **`0.36942`** | **`-0.00038`** |
+| v10_final | Clean-21 多样化 Simplex + 分步长 Simplex + `SCHOOL` `h=1..7 / h=8..16` 步长分段路由 + 修复后 `2017-08-16` 零值后处理 | `0.37603` (LOFO, Fold 1 `0.37289`, 32-fam `0.37078`) | `0.36942` | `-0.00038` |
+| v10_c2 | `0.65 * v10_final + 0.35 * v09_v08`（`32f`）+ `SCHOOL h=8..16` 切换为 `0.55 lgb_dir + 0.45 lgb_res_hur`（OOF `0.53276`，无校准纯融合） | `~0.3759` (OOF) | `0.36913` | `-0.00029` |
+| **Current v10_c3** | **`v10_c2` + 保守 `-0.023` `32f` `log1p` 偏差对齐（对应 Fold 4 实测 `+0.0313` 正偏）** | — | **`0.36858`** | **`-0.00055`（较 `v0.9+v0.8` `-0.00147`）** |
 
 ---
 
@@ -62,7 +64,7 @@ store-sales/
 │   ├── ensemble.py              # LOFO 凸优化集成与零值后处理
 │   └── shap_and_ablation.py     # TreeSHAP 归因与消融图表
 ├── submissions/
-│   └── submission_best.csv      # 历史提交记录 (.gitignore 忽略；当前最优为 submission_v10_final.csv, LB 0.36942)
+│   └── submission_best.csv      # 历史提交记录 (.gitignore 忽略；当前最优为 submission_v10_c3_cal_schlgb.csv, LB 0.36858)
 ├── .gitignore
 ├── requirements.txt
 └── README.md
