@@ -4,6 +4,7 @@ data/raw/*.zip
 data/processed/*.parquet
 data/processed/*.csv
 data/processed/*.npz
+data/processed/v11/
 *.parquet
 *.csv.gz
 *.zip

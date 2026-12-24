@@ -2,11 +2,40 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Public LB**: **`0.36858`** (`-0.06419` vs. initial LightGBM baseline `0.43277`, `-0.00147` vs. `v0.9+v0.8` `0.37005`, `-0.00286` vs. `v0.6` `0.37144`)
+> **Best Public LB (`v11`, ref `60368880`)**: **`0.36815`** (`-0.06462` vs. baseline `0.43277`, `-0.00043` vs. `v10_c3` `0.36858`, `-0.00098` vs. unshifted `v10_c2` `0.36913`, `-0.00127` vs. `v10_final` `0.36942`)  
+> **Best Strict Leak-Free 6-Fold CV (`v11`)**: **`F4_all33 = 0.37525`** (`32f = 0.36978`, `S15o = 0.39255`, `S16o = 0.37735`, `SeasO = 0.38500`, `All6o = 0.37841`, **`-0.00670` vs. clean GBDT baseline `0.38195`**, zero early-stopping leakage, zero LB-tuned shifts)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
-## 1. 迭代记录 (Experiment Log)
+## 1. `v11` 严格无泄漏 6 折基准（主推流水线）
+
+`v11` 修复了 `v10` 中的两处验证泄漏与可复现性问题：
+1. **统一 6 折验证（`src/cv_v11.py`）**：保留 `F1–F4`（`2017-06-13..08-15`），新增 `S15`（`2015-08-16..31`）与 `S16`（`2016-08-16..31`）季节对齐伪测试折，使用 `warm-open` 掩码剔除闭店日与 `S15` 冷启动新店 Store 42，并直接从 `train.csv`/`test.csv` 读取真实原始 `onpromotion`。
+2. **因果神经促销修复（`src/promo_imputer_v11.py`）**：零泄漏检验 `max_diff=0.0`，将 `2017-08-16` 异常促销从 `17.137` 修补为 `9.017`，保留 `2017-08-30` 真实促销峰值 `12.060`，并修补 `F3/F4/S16/TEST` 中的单店缺失空白。
+3. **零早停泄漏**：PyTorch 面板网络采用固定 AdamW + 余弦退火步数；GBDT 采用严格无重叠的内部 16 天 holdout 早停后再全量 refit，并移除外推风险较高的 `time_idx`、引入 `series_id` / `ADI_91` / `days_since_nz` / `last_nz_log` 与精确按年对齐的 Sierra 开学日历（`2017-09-04`）。
+4. **跨范式真异构集成 + 唯一可复现入口**：`src/ensemble_v11.py` 在 6 折严格嵌套 LOFO 下融合 6 个面板神经网络 + 1 个局部回归 + 3 个干净 GBDT，所有偏差校准与品类权重均经 CV 门控；`src/make_submission.py` 校验 10 个模型 SHA256 并确定性输出 `submissions/sub_v11.csv`（两次运行 SHA256 完全一致）。
+
+| 模型 / 集成 | `F4_all33` | `F4_32f` | `F4_SCH` | `S15o` | `S16o` | `SeasO` | `All6o` | `32f_bias` | `zero_bias` | 嵌套 LOFO 权重 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `gbdt_lgb_tweedie_v11` | `0.39915` | `0.39218` | `0.57941` | `0.42711` | `0.40297` | `0.41517` | `0.40437` | `+0.0730` | `+0.3230` | `0.0000` |
+| `local_demand_v11` | `0.41398` | `0.39548` | `0.80667` | `0.53484` | `0.40618` | `0.47465` | `0.43442` | `+0.0050` | `+0.2849` | `0.0000` |
+| `nn_panel_factor_v11` | `0.39043` | `0.37877` | `0.66304` | `0.43051` | `0.39554` | `0.41333` | `0.39794` | `+0.0074` | `+0.2469` | `0.0332` |
+| `nn_family_graph_v11` | `0.38498` | `0.37915` | `0.53921` | `0.41205` | `0.38574` | `0.39906` | `0.38956` | `+0.0007` | `+0.2504` | `0.0000` |
+| `gbdt_cat_series_v11` | `0.38261` | `0.37571` | `0.56001` | `0.41438` | `0.38604` | `0.40041` | `0.38842` | `+0.0054` | `+0.2452` | `0.0309` |
+| `nn_adaptive_cal_v11` | `0.38188` | `0.37448` | `0.57011` | `0.41348` | `0.38832` | `0.40105` | `0.38815` | `+0.0087` | `+0.2546` | `0.1363` |
+| `gbdt_xgb_hurdle_v11` | `0.38166` | `0.37533` | `0.54692` | `0.40059` | `0.38189` | `0.39132` | `0.38479` | `+0.0021` | `+0.2423` | `0.2625` |
+| `nn_storenet_v11` | `0.38108` | `0.37495` | `0.54190` | `0.40516` | `0.38239` | `0.39389` | `0.38525` | `+0.0015` | `+0.2457` | `0.0024` |
+| `nn_hurdle_store_v11` | `0.37853` | `0.37397` | **`0.50307`** | `0.39726` | `0.38140` | `0.38938` | `0.38205` | `+0.0120` | **`+0.2376`** | `0.1895` |
+| `nn_hurdle_matched_v11` | **`0.37732`** | **`0.37271`** | `0.50317` | `0.39790` | `0.38028` | `0.38916` | `0.38117` | `+0.0071` | `+0.2399` | **`0.3450`** |
+| `eq_gbdt_only` (3 clean GBDTs) | `0.38195` | `0.37548` | `0.55016` | `0.40575` | `0.38388` | `0.39493` | `0.38617` | `+0.0268` | `+0.2702` | — |
+| `eq_nn_local_only` (7 NN/Local) | `0.37755` | `0.37056` | `0.55673` | `0.39773` | `0.37942` | `0.38865` | `0.38116` | `+0.0060` | `+0.2514` | — |
+| **`v11` `global_simplex_lofo`** | **`0.37525`** | **`0.36978`** | `0.52071` | **`0.39255`** | **`0.37735`** | **`0.38500`** | **`0.37841`** | `+0.0069` | `+0.2428` | **Winner** |
+
+> `v11` 最终提交 `submissions/sub_v11.csv`（28,512 行，SHA256 `9a6b94008332c4d5...`，Kaggle ref `60368880`，**Public LB `0.36815`**）：`mean = 429.74`、`logm = 3.58923`、`SCH7 = 371.6`、`2017-08-16 = 429.18`、`2017-08-30 = 430.15`、`2017-08-31 = 382.58`（完全无需任何 LB 手调标量偏移）。
+
+---
+
+## 2. 历史迭代记录 (v0.1 – v10_c3)
 
 统一在 **4 折连续不重叠 16 天滚动验证集（`2017-06-13 ~ 2017-08-15`）** 下评估（历史旧版本脚本已归档在 Git 历史中，当前主干仅保留最新干净流水线）：
 
@@ -27,7 +56,7 @@
 
 ---
 
-## 2. 项目结构 (Clean Layout)
+## 3. 项目结构 (Clean Layout)
 
 ```text
 store-sales/
@@ -72,22 +101,26 @@ store-sales/
 
 ---
 
-## 3. 复现指令 (Quick Start)
+## 4. `v11` 复现指令 (Quick Start)
 
 ```bash
-# 1. GBDT 流水线 (store-sales 环境)
-conda activate store-sales
-python src/check_data.py
-python src/train_gbdt.py
-python src/train_gbdt_yoy.py
-python src/export_panel_tensors.py
-
-# 2. PyTorch CUDA 神经网络流水线 (bupt_dl 环境，RTX 4060)
+# 1. 因果神经促销修复 + 6 折面板神经网络 & 异构模型 (bupt_dl 环境，RTX 4060 GPU)
 conda activate bupt_dl
-python src/train_neural.py
-python src/train_neural_residual.py
+python -m src.cv_v11
+python -m src.promo_imputer_v11
+python -m src.panel_data_v11
+python -m src.train_panel_nn_v11 --models hurdle,hurdle_matched,storenet --seeds 2 --samples 90000
+python -m src.train_diverse_v11 --models local,factor,adaptive,graph --seeds 2
 
-# 3. 集成并生成最终提交
+# 2. 干净无泄漏 6 折 GBDT 套件 (store-sales 环境)
 conda activate store-sales
-python src/ensemble.py
+python -m src.train_gbdt_v11
+
+# 3. 严格嵌套 LOFO 集成 (生成 manifest) + 确定性 SHA256 校验提交
+conda activate bupt_dl
+python -m src.ensemble_v11
+conda activate store-sales
+python -m src.make_submission --manifest reports/ensemble_summary_v11.json --out submissions/sub_v11.csv
 ```
+
+> 历史提交回执见 `reports/submission_receipt_v11.json` 与 `reports/ensemble_summary_v11.json`。
