@@ -1,15 +1,15 @@
-"""Step 6b (v11): Single deterministic, hash-verified submission builder.
+"""Deterministic, hash-verified submission builder (supports both v11 and v12 manifests).
 
 Usage:
   D:\\miniconda3\\envs\\store-sales\\python.exe -m src.make_submission ^
-      --manifest reports/ensemble_summary_v11.json --out submissions/sub_v11.csv
+      --manifest reports/ensemble_summary_v12.json --out submissions/sub_v12.csv
 
-Verifies:
-  1. SHA256 integrity of every referenced model `.npz` artifact in `data/processed/v11/`.
-  2. Recomputes exact 6-fold strict CV metrics and prints summary.
-  3. Builds test predictions in exact `sample_submission.csv` ID order (zero NaN/Inf/negatives).
-  4. Logs distribution diagnostics (`mean`, `logm`, Sierra7 SCHOOL, Aug 16/30/31) and output SHA256
-     to `reports/submission_receipt_v11.json`.
+Supports:
+  - `global_simplex` (v11 & v12) and `per_family_simplex` (v11)
+  - `horizon_simplex` (v12)
+  - Nested `use_school_route` (top-k mean on SCHOOL family)
+  - CV-gated `use_home_appl_eb_cap` & `use_sparse_nonpromo_cal`
+  - Optional `model_rel_paths` relative to `data/processed/` (defaults to `v11/<name>.npz`)
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.cv_v11 import (
+    DATA_PROCESSED_DIR,
     DATA_RAW_DIR,
     HORIZON,
     N_FAMILIES,
@@ -33,7 +34,6 @@ from src.cv_v11 import (
     REPORTS_DIR,
     V11_DIR,
     evaluate_oof_v11,
-    load_model_preds,
     load_panel_v11,
     sha256_file,
 )
@@ -48,8 +48,10 @@ def main() -> None:
 
     manifest_path = Path(args.manifest)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    version = manifest.get("version", "v11")
     names: list[str] = manifest["models"]
     expected_hashes: dict[str, str] = manifest["model_sha256"]
+    rel_paths: dict[str, str] = manifest.get("model_rel_paths", {})
     weights = np.asarray(manifest["weights"], dtype=np.float64)
 
     panel = load_panel_v11(verify_dates=True)
@@ -57,23 +59,67 @@ def main() -> None:
 
     # Verify SHA256 of every model artifact
     test_list = []
-    for nm in names:
-        p = V11_DIR / f"{nm}.npz"
+    name_to_idx = {}
+    for i, nm in enumerate(names):
+        name_to_idx[nm] = i
+        p = (DATA_PROCESSED_DIR / rel_paths[nm]) if nm in rel_paths else (V11_DIR / f"{nm}.npz")
         actual = sha256_file(p)
         if actual != expected_hashes[nm]:
             raise RuntimeError(f"SHA256 mismatch for {p}: expected {expected_hashes[nm]}, got {actual}")
-        _, test_m, _ = load_model_preds(nm)
-        test_list.append(test_m)
-    print(f"[make_submission] Verified SHA256 for all {len(names)} model artifacts.")
+        z = np.load(p, allow_pickle=True)
+        test_list.append(np.asarray(z["test"], dtype=np.float32))
+    print(f"[make_submission] Verified SHA256 for all {len(names)} model artifacts ({version}).")
 
     test_stack = np.stack(test_list, axis=0).astype(np.float64)  # (M, 16, 54, 33)
-    if weights.ndim == 1:
+    mode = manifest.get("mode", "global_simplex")
+    if mode == "horizon_simplex" and manifest.get("horizon_weights") is not None:
+        pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
+        hw = np.asarray(manifest["horizon_weights"], dtype=np.float64)
+        for bi, (lo, hi) in enumerate(manifest["horizon_bands"]):
+            pred_log[lo:hi] = np.tensordot(hw[bi], test_stack[:, lo:hi], axes=(0, 0))
+    elif weights.ndim == 1:
         pred_log = np.tensordot(weights, test_stack, axes=(0, 0))
     else:
         pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
         for fi in range(N_FAMILIES):
             pred_log[:, :, fi] = np.tensordot(weights[fi], test_stack[:, :, :, fi], axes=(0, 0))
 
+    # Optional nested SCHOOL targeted route
+    if manifest.get("use_school_route") and manifest.get("school_models"):
+        s_idx = [name_to_idx[nm] for nm in manifest["school_models"]]
+        pred_log[:, :, panel.school_idx] = np.mean(test_stack[s_idx, :, :, panel.school_idx], axis=0)
+
+    # Optional CV-gated HOME APPLIANCES EB shrinkage cap
+    if manifest.get("use_home_appl_eb_cap") and manifest.get("home_appl_cfg"):
+        ha_idx = panel.family_to_idx["HOME APPLIANCES"]
+        factor = float(manifest["home_appl_cfg"].get("factor", 1.0))
+        cut = 1688
+        raw = panel.raw_sales[:cut, :, ha_idx]
+        op = panel.opened[:cut]
+        m7 = raw[cut - 7 : cut][op[cut - 7 : cut]].mean()
+        m28 = raw[cut - 28 : cut][op[cut - 28 : cut]].mean()
+        if m28 > 0.05 and m7 < 0.75 * m28:
+            ratio = float(np.clip((m7 / m28) ** (0.5 * factor), 0.55, 1.0))
+            pred_log[:, :, ha_idx] = np.log1p(np.expm1(pred_log[:, :, ha_idx]) * ratio)
+            print(f"[make_submission] Applied HOME APPLIANCES EB cap ratio={ratio:.4f}")
+
+    # Optional CV-gated ultra-sparse promo==0 scaling
+    if manifest.get("use_sparse_nonpromo_cal") and manifest.get("sparse_cal_cfg"):
+        from src.features_v12 import load_promos_v12
+        cfg = manifest["sparse_cal_cfg"]
+        zthresh = float(cfg["zero_thresh"])
+        alpha = float(cfg["alpha"])
+        cut = 1688
+        lo = max(0, cut - 180)
+        op = panel.opened[lo:cut, :, None]
+        zrate = ((panel.raw_sales[lo:cut] == 0.0) & op).sum(axis=0) / np.maximum(op.sum(axis=0), 1.0)
+        ultra = zrate > zthresh
+        pr_t = load_promos_v12(panel, "TEST")[1688:1704]
+        mask = (pr_t == 0.0) & ultra[None, :, :]
+        pred_log[mask] = pred_log[mask] * alpha
+        print(f"[make_submission] Applied sparse promo==0 scaling alpha={alpha} on {int(mask.sum())} test cells")
+
+    # Optional legacy v11 bias table
     if manifest.get("use_bias_cal") and manifest.get("bias_table") is not None:
         bt = np.asarray(manifest["bias_table"], dtype=np.float64)
         for bi, (lo, hi) in enumerate(manifest["bias_bands"]):
@@ -101,16 +147,13 @@ def main() -> None:
     out_hash = sha256_file(out_path)
 
     # Verify saved OOF diagnostics if present
-    oof_ens_path = V11_DIR / "oof_ensemble_v11.npy"
+    oof_ens_path = (DATA_PROCESSED_DIR / version / f"oof_ensemble_{version}.npy")
     oof_metrics = None
     if oof_ens_path.is_file():
         oof_ens = np.load(oof_ens_path)
-        oof_metrics = evaluate_oof_v11(oof_ens, panel, label="v11_final_oof")
+        oof_metrics = evaluate_oof_v11(oof_ens, panel, label=f"{version}_final_oof")
 
-    # Key sanity diagnostics on test window
     sch_idx = panel.school_idx
-    sierra_stores = np.where(panel.is_sierra > 0.5)[0]
-    # Top-7 Sierra SCHOOL stores by historical Aug 1-15 sales
     hist_sch = panel.raw_sales[1673:1688, :, sch_idx].mean(axis=0)
     top7 = np.argsort(hist_sch)[-7:]
     sch7_mean = float(pred_sales[:, top7, sch_idx].mean())
@@ -120,10 +163,11 @@ def main() -> None:
         for k in (0, 14, 15)
     }
     receipt = {
-        "version": manifest["version"],
-        "mode": manifest["mode"],
-        "reg_family": manifest["reg_family"],
-        "use_bias_cal": bool(manifest.get("use_bias_cal", False)),
+        "version": version,
+        "mode": mode,
+        "use_school_route": bool(manifest.get("use_school_route", False)),
+        "use_home_appl_eb_cap": bool(manifest.get("use_home_appl_eb_cap", False)),
+        "use_sparse_nonpromo_cal": bool(manifest.get("use_sparse_nonpromo_cal", False)),
         "models": names,
         "model_sha256": expected_hashes,
         "output_path": str(out_path),
@@ -135,6 +179,7 @@ def main() -> None:
         "sierra_top7_school_mean": round(sch7_mean, 2),
         "key_days_mean": daily_mean,
         "oof_f4_all33": round(float(oof_metrics["f4_all33"]), 5) if oof_metrics else None,
+        "oof_f4_32f": round(float(oof_metrics["f4_32f"]), 5) if oof_metrics else None,
         "oof_seasonal_open": round(float(oof_metrics["seasonal_open"]), 5) if oof_metrics else None,
         "oof_all6_open": round(float(oof_metrics["all6_open"]), 5) if oof_metrics else None,
     }

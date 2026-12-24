@@ -1,0 +1,61 @@
+{
+  "winner": "with_blanks",
+  "overall_whole_only": 0.38595,
+  "overall_with_blanks": 0.38569,
+  "flagged_whole_only": 0.394,
+  "flagged_with_blanks": 0.36971,
+  "flagged_rows": 231,
+  "per_fold": {
+    "F3": {
+      "whole_only_rmsle": 0.38493,
+      "with_blanks_rmsle": 0.38444,
+      "delta_blanks_minus_whole": -0.00049,
+      "flagged_store_days": 3,
+      "flagged_whole_rmsle": 0.41327,
+      "flagged_blanks_rmsle": 0.38798
+    },
+    "F4": {
+      "whole_only_rmsle": 0.38993,
+      "with_blanks_rmsle": 0.38971,
+      "delta_blanks_minus_whole": -0.00022,
+      "flagged_store_days": 3,
+      "flagged_whole_rmsle": 0.37771,
+      "flagged_blanks_rmsle": 0.35888
+    },
+    "S16": {
+      "whole_only_rmsle": 0.3828,
+      "with_blanks_rmsle": 0.38273,
+      "delta_blanks_minus_whole": -7e-05,
+      "flagged_store_days": 1,
+      "flagged_whole_rmsle": 0.38248,
+      "flagged_blanks_rmsle": 0.34472
+    }
+  },
+  "test_whole_only_jobs": [
+    {
+      "split": "horizon",
+      "date": "2017-08-16",
+      "before": 17.137,
+      "after": 9.017
+    }
+  ],
+  "test_v11_jobs": [
+    {
+      "split": "horizon",
+      "date": "2017-08-16",
+      "whole_day": true,
+      "n_stores": 54,
+      "mean_before": 17.137,
+      "mean_after": 9.017
+    },
+    {
+      "split": "horizon",
+      "date": "2017-08-29",
+      "whole_day": false,
+      "n_stores": 1,
+      "mean_before": 0.0,
+      "mean_after": 5.303
+    }
+  ],
+  "elapsed_sec": 176.6
+}

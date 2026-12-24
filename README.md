@@ -2,12 +2,33 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Public LB (`v11`, ref `60368880`)**: **`0.36815`** (`-0.06462` vs. baseline `0.43277`, `-0.00043` vs. `v10_c3` `0.36858`, `-0.00098` vs. unshifted `v10_c2` `0.36913`, `-0.00127` vs. `v10_final` `0.36942`)  
-> **Best Strict Leak-Free 6-Fold CV (`v11`)**: **`F4_all33 = 0.37525`** (`32f = 0.36978`, `S15o = 0.39255`, `S16o = 0.37735`, `SeasO = 0.38500`, `All6o = 0.37841`, **`-0.00670` vs. clean GBDT baseline `0.38195`**, zero early-stopping leakage, zero LB-tuned shifts)
+> **Best Public LB (`v12`, ref `60380821`)**: **`0.36803`** (`-0.06474` vs. baseline `0.43277`, `-0.00012` vs. `v11` `0.36815`, `-0.00055` vs. `v10_c3` `0.36858`, `-0.00110` vs. unshifted `v10_c2` `0.36913`)  
+> **Best Strict Leak-Free 6-Fold CV (`v12`)**: **`F4_all33 = 0.37382`** (`32f = 0.36917`, `SCH = 0.50051`, `S15o = 0.39259`, `S16o = 0.37679`, `SeasO = 0.38474`, `All6o = 0.37737`; **`-0.00143` vs. `v11` `0.37525`**, zero early-stopping leakage, zero LB-tuned shifts)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
-## 1. `v11` 严格无泄漏 6 折基准（主推流水线）
+## 1. `v12` 严格无泄漏 6 折升级（官方 6 张表，零外部数据）
+
+在 `v11` 基础上，逐项落地并通过了以下结构性升级（`data/processed/v12/` 非破坏隔离）：
+1. **`isolated_blanks` 促销 A/B（`src/promo_ab_v12.py`）**：保留 `2017-08-16` 整日异常修复（`17.137 → 9.017`），在 `F3/F4/S16` 上验证 `with_blanks` 三折全面优于 `whole_only`（标记门店日 `0.39400 → 0.36971`，`-0.02429`）。
+2. **共享因果特征包 + Stage-1 `transactions` 预测器（`src/features_v12.py`）**：反事实零泄漏 `max_diff=0.0`；Stage-1 `log1p(tx)` `shock_corr`: `F1 +0.5739`、`F2 +0.5681`、`F3 +0.3499`、`F4 +0.6794`、`S15 +0.6108`、`S16 +0.4411`；同步补齐 `Event`、地方假 `±2d`、提前发薪日、因果 `oil`、`local_13w/39w`、收缩 `beta_promo`、`eb_vel_7_28`、修复反馈发散后的 `ets_level` 与促销生命周期特征。
+3. **升级版面板神经网络（`src/train_panel_nn_v12.py`）**：3 seeds + 末尾 20% SWA + `cluster/city/state` Embedding + **真实 `log1p(tx)` 辅助损失监督**，3 个模型全部超越 `v11` 同架构（`nn_hurdle_store_v12` `32f -0.00220`、`nn_hurdle_matched_v12` `h1-3 -0.00258`）。
+4. **4 桶 `stride=1` Direct `log1p` GBDT（`src/train_gbdt_v12.py`）**：周年高斯季节核权重，`gbdt_xgb_dir_hb_v12` 刷新全项目单模短步长最佳（`h1 = 0.36251`、`h2 = 0.36145`），`gbdt_lgb_dir_hb_v12` 较 `v11` `lgb_tweedie` 下降 **`-0.01403`**。
+5. **分步长正则 Simplex + 嵌套 `SCHOOL` 定向路由 + CV 门控 `HOME APPLIANCES` EB 收缩**（`src/ensemble_v12.py`）：
+
+| 方案 | `F4_all33` | `F4_32f` | `F4_SCH` | `S15o` | `S16o` | `SeasO` | `All6o` | `h1–3` | `h9–16` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `v11` `global_simplex_lofo` (LB `0.36815`) | `0.37525` | `0.36978` | `0.52071` | `0.39255` | `0.37735` | `0.38500` | `0.37841` | `0.35969` | `0.38294` |
+| `v12` `eq_gbdt_v12` (3 Direct 4-bucket) | `0.38312` | `0.37480` | `0.59046` | `0.40096` | `0.38237` | `0.39174` | `0.38592` | `0.36399` | `0.39205` |
+| `v12` `eq_nn_v12` (3 upgraded NN+SWA) | `0.37554` | `0.36980` | `0.52703` | `0.39496` | `0.38048` | `0.38776` | `0.37951` | `0.36026` | `0.38342` |
+| `v12` `horizon_simplex_reg=0.05` (12 mods) | `0.37495` | `0.36924` | `0.52584` | `0.39222` | `0.37724` | `0.38477` | `0.37814` | `0.35891` | `0.38275` |
+| **`v12` Winner** (`+school_top2 + ha_cap`) | **`0.37382`** | **`0.36917`** | **`0.50051`** | `0.39259` | **`0.37679`** | **`0.38474`** | **`0.37737`** | **`0.35828`** | **`0.38155`** |
+
+> `submissions/sub_v12.csv`（28,512 行，SHA256 `5ae79b7020f0...`，Kaggle ref `60380821`，**Public LB `0.36803`**）：`mean = 430.54`、`logm = 3.58847`、`SCH7 = 427.2`、`HOME APPLIANCES EB cap = 0.6830`、`2017-08-16 = 434.86`、`2017-08-30 = 425.21`、`2017-08-31 = 382.34`。
+
+---
+
+## 2. `v11` 严格无泄漏 6 折基准（当前已提交最佳 Public LB `0.36815`）
 
 `v11` 修复了 `v10` 中的两处验证泄漏与可复现性问题：
 1. **统一 6 折验证（`src/cv_v11.py`）**：保留 `F1–F4`（`2017-06-13..08-15`），新增 `S15`（`2015-08-16..31`）与 `S16`（`2016-08-16..31`）季节对齐伪测试折，使用 `warm-open` 掩码剔除闭店日与 `S15` 冷启动新店 Store 42，并直接从 `train.csv`/`test.csv` 读取真实原始 `onpromotion`。
@@ -35,7 +56,7 @@
 
 ---
 
-## 2. 历史迭代记录 (v0.1 – v10_c3)
+## 3. 历史迭代记录 (v0.1 – v10_c3)
 
 统一在 **4 折连续不重叠 16 天滚动验证集（`2017-06-13 ~ 2017-08-15`）** 下评估（历史旧版本脚本已归档在 Git 历史中，当前主干仅保留最新干净流水线）：
 
@@ -56,7 +77,7 @@
 
 ---
 
-## 3. 项目结构 (Clean Layout)
+## 4. 项目结构 (Clean Layout)
 
 ```text
 store-sales/
@@ -101,7 +122,7 @@ store-sales/
 
 ---
 
-## 4. `v11` 复现指令 (Quick Start)
+## 5. 复现指令 (Quick Start)
 
 ```bash
 # 1. 因果神经促销修复 + 6 折面板神经网络 & 异构模型 (bupt_dl 环境，RTX 4060 GPU)

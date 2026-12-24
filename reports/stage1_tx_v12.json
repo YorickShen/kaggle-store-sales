@@ -1,0 +1,41 @@
+{
+  "tx_stats": {
+    "F1": {
+      "tx_rmsle": 0.05917,
+      "tx_shock_corr": 0.5739
+    },
+    "F2": {
+      "tx_rmsle": 0.05502,
+      "tx_shock_corr": 0.5681
+    },
+    "F3": {
+      "tx_rmsle": 0.06454,
+      "tx_shock_corr": 0.3499
+    },
+    "F4": {
+      "tx_rmsle": 0.07569,
+      "tx_shock_corr": 0.6794
+    },
+    "S15": {
+      "tx_rmsle": 0.06845,
+      "tx_shock_corr": 0.6108
+    },
+    "S16": {
+      "tx_rmsle": 0.05499,
+      "tx_shock_corr": 0.4411
+    },
+    "TEST": {
+      "tx_rmsle": null,
+      "tx_shock_corr": null
+    }
+  },
+  "leakage_diffs": {
+    "pred_log_tx": 0.0,
+    "tx_dow4": 0.0,
+    "eb_vel": 0.0,
+    "ets_level": 0.0,
+    "local_13w": 0.0,
+    "local_39w": 0.0,
+    "beta_promo": 0.0
+  }
+}
