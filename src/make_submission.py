@@ -5,10 +5,11 @@ Usage:
       --manifest reports/ensemble_summary_v12.json --out submissions/sub_v12.csv
 
 Supports:
-  - `global_simplex` (v11 & v12) and `per_family_simplex` (v11)
-  - `horizon_simplex` (v12)
-  - Nested `use_school_route` (top-k mean on SCHOOL family)
-  - CV-gated `use_home_appl_eb_cap` & `use_sparse_nonpromo_cal`
+  - `global_simplex` (v11/v12/v13), `per_family_simplex` (v11), `horizon_simplex` (v12/v13),
+    and `family_horizon_simplex` (v13)
+  - Optional `conditional_ridge_meta` second-order stacker (v13)
+  - Nested `use_school_route` (v12) and `use_school_spec` specialist blend + `use_sierra_sch_cal` (v13)
+  - CV-gated `use_home_appl_eb_cap` (v12), `use_eb_cap_log1p` (v13), & `use_sparse_nonpromo_cal`
   - Optional `model_rel_paths` relative to `data/processed/` (defaults to `v11/<name>.npz`)
 """
 
@@ -72,7 +73,13 @@ def main() -> None:
 
     test_stack = np.stack(test_list, axis=0).astype(np.float64)  # (M, 16, 54, 33)
     mode = manifest.get("mode", "global_simplex")
-    if mode == "horizon_simplex" and manifest.get("horizon_weights") is not None:
+    if mode == "family_horizon_simplex" and manifest.get("family_horizon_weights") is not None:
+        pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
+        fhw = np.asarray(manifest["family_horizon_weights"], dtype=np.float64)
+        for bi, (lo, hi) in enumerate(manifest["horizon_bands"]):
+            for fi in range(N_FAMILIES):
+                pred_log[lo:hi, :, fi] = np.tensordot(fhw[bi, fi], test_stack[:, lo:hi, :, fi], axes=(0, 0))
+    elif mode == "horizon_simplex" and manifest.get("horizon_weights") is not None:
         pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
         hw = np.asarray(manifest["horizon_weights"], dtype=np.float64)
         for bi, (lo, hi) in enumerate(manifest["horizon_bands"]):
@@ -83,6 +90,115 @@ def main() -> None:
         pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
         for fi in range(N_FAMILIES):
             pred_log[:, :, fi] = np.tensordot(weights[fi], test_stack[:, :, :, fi], axes=(0, 0))
+
+    # Optional v13 second-order conditional Ridge meta-stacker
+    if manifest.get("use_meta_ridge") and manifest.get("meta_ridge_cfg") is not None:
+        from src.ensemble_v13 import build_meta_context_v13, build_meta_matrix
+        mc = manifest["meta_ridge_cfg"]
+        meta_ctx = build_meta_context_v13(panel)["TEST"]
+        X_te = build_meta_matrix(test_stack, pred_log, meta_ctx)
+        mu = np.asarray(mc["mu"], dtype=np.float64)
+        sd = np.asarray(mc["sd"], dtype=np.float64)
+        beta = np.asarray(mc["beta"], dtype=np.float64)
+        pred_adj = np.clip(pred_log.ravel() + ((X_te - mu) / sd) @ beta, 0.0, 18.0).reshape(HORIZON, N_STORES, N_FAMILIES)
+        if mc.get("exclude_school", False):
+            pred_sch = pred_log[:, :, panel.school_idx].copy()
+            pred_log = pred_adj
+            pred_log[:, :, panel.school_idx] = pred_sch
+        else:
+            pred_log = pred_adj
+        print(f"[make_submission] Applied conditional Ridge meta-stacker alpha={mc['alpha']:g} (exclude_school={bool(mc.get('exclude_school', False))})")
+
+    # Optional v14 Zero-Jensen Two-Way Mean-Log Macro Reconciliation
+    if manifest.get("use_macro_reconcile") and manifest.get("macro_reconcile_cfg") is not None:
+        mrec = manifest["macro_reconcile_cfg"]
+        mp = DATA_PROCESSED_DIR / mrec["rel_path"]
+        actual_m = sha256_file(mp)
+        if actual_m != mrec["sha256"]:
+            raise RuntimeError(f"SHA256 mismatch for {mp}: expected {mrec['sha256']}, got {actual_m}")
+        mz = np.load(mp)
+        lam_f = float(mrec["lam_f"])
+        lam_s = float(mrec["lam_s"])
+        fam_t = np.asarray(mz["fam_test"], dtype=np.float64)
+        sto_t = np.asarray(mz["store_test"], dtype=np.float64)
+        bu_fam = pred_log.mean(axis=1)
+        bu_sto = pred_log.mean(axis=2)
+        damp = 1.0 - np.exp(-np.clip(pred_log, 0.0, 18.0))
+        pred_rec = np.clip(pred_log + damp * (lam_f * (fam_t[:, None, :] - bu_fam[:, None, :]) + lam_s * (sto_t[:, :, None] - bu_sto[:, :, None])), 0.0, 18.0)
+        if mrec.get("exclude_school", True):
+            pred_sch = pred_log[:, :, panel.school_idx].copy()
+            pred_log = pred_rec
+            pred_log[:, :, panel.school_idx] = pred_sch
+        else:
+            pred_log = pred_rec
+        print(f"[make_submission] Applied Zero-Jensen macro reconcile lam_f={lam_f}, lam_s={lam_s}")
+
+    # Optional v13 nested SCHOOL mean-rank top-K routing
+    if manifest.get("use_school_rank_route") and manifest.get("school_rank_cfg") is not None:
+        rcfg = manifest["school_rank_cfg"]
+        sp = DATA_PROCESSED_DIR / rcfg["school_spec_rel_path"]
+        actual_s = sha256_file(sp)
+        if actual_s != rcfg["school_spec_sha256"]:
+            raise RuntimeError(f"SHA256 mismatch for {sp}: expected {rcfg['school_spec_sha256']}, got {actual_s}")
+        sz = np.load(sp, allow_pickle=True)
+        lookup = {nm: test_stack[i, :, :, panel.school_idx] for i, nm in enumerate(names)}
+        for j, snm in enumerate(sz["model_names"]):
+            lookup[str(snm)] = np.asarray(sz["test_models"][j], dtype=np.float64)
+        sel = list(rcfg["selected_models"])
+        missing = [nm for nm in sel if nm not in lookup]
+        if missing:
+            raise RuntimeError(f"Missing SCHOOL rank-route models: {missing}")
+        pred_log[:, :, panel.school_idx] = np.mean([lookup[nm] for nm in sel], axis=0)
+        print(f"[make_submission] Applied SCHOOL mean-rank top-{len(sel)} routing: {sel}")
+
+    # Optional v13 dedicated SCHOOL specialist blend
+    if manifest.get("use_school_spec") and manifest.get("school_spec_cfg") is not None:
+        scfg = manifest["school_spec_cfg"]
+        sp = DATA_PROCESSED_DIR / scfg["rel_path"]
+        actual_s = sha256_file(sp)
+        if actual_s != scfg["sha256"]:
+            raise RuntimeError(f"SHA256 mismatch for {sp}: expected {scfg['sha256']}, got {actual_s}")
+        sz = np.load(sp, allow_pickle=True)
+        sch_t = np.asarray(sz["test_models"], dtype=np.float64)  # (4, 16, 54)
+        cand = np.concatenate([pred_log[:, :, panel.school_idx][None], sch_t], axis=0)
+        sw = np.asarray(scfg["weights"], dtype=np.float64)
+        pred_log[:, :, panel.school_idx] = np.tensordot(sw, cand, axes=(0, 0))
+        print(f"[make_submission] Applied SCHOOL specialist blend weights={np.round(sw, 4).tolist()}")
+
+    # Optional v13 cross-seasonal Sierra SCHOOL bias calibration
+    if manifest.get("use_sierra_sch_cal") and manifest.get("sierra_sch_cfg") is not None:
+        sc = manifest["sierra_sch_cfg"]
+        sierra = panel.is_sierra > 0.5
+        shift_t = float(sc["shift_test"])
+        pred_log[:, sierra, panel.school_idx] = np.clip(pred_log[:, sierra, panel.school_idx] - shift_t, 0.0, 18.0)
+        print(f"[make_submission] Applied Sierra SCHOOL seasonal cal shift={-shift_t:+.4f}")
+
+    # Optional v13 per-store log1p-space EB demand cap
+    if manifest.get("use_eb_cap_log1p") and manifest.get("eb_cap_log1p_cfg") is not None:
+        ec = manifest["eb_cap_log1p_cfg"]
+        ha_only = bool(ec.get("ha_only", True))
+        thresh = float(ec.get("thresh", 1.0))
+        min_h28 = float(ec.get("min_h28", 0.0))
+        alpha_eb = float(ec.get("alpha", 5.0))
+        cut = 1688
+        op7 = panel.opened[cut - 7 : cut]
+        op28 = panel.opened[cut - 28 : cut]
+        fam_ids = [panel.family_to_idx["HOME APPLIANCES"]] if ha_only else list(range(N_FAMILIES))
+        n_capped_fams = 0
+        for fi in fam_ids:
+            wk = panel.log_sales[cut - 7 : cut, :, fi]
+            h28 = panel.log_sales[cut - 28 : cut, :, fi]
+            wk_m = float(wk[op7].mean())
+            h28_m = float(h28[op28].mean())
+            if h28_m > min_h28 and wk_m < thresh * h28_m:
+                wk_sum = (wk * op7).sum(axis=0)
+                wk_cnt = op7.sum(axis=0).astype(np.float64)
+                level = (wk_sum + alpha_eb * wk_m) / (wk_cnt + alpha_eb)
+                factor = float(np.sqrt(wk_m / max(h28_m, 1e-8)))
+                before = pred_log[:, :, fi].copy()
+                pred_log[:, :, fi] = np.minimum(before, level[None, :] * factor)
+                n_capped_fams += int((pred_log[:, :, fi] < before - 1e-6).any())
+        print(f"[make_submission] Applied log1p EB cap (ha_only={ha_only}, thresh={thresh}) on {n_capped_fams} families")
 
     # Optional nested SCHOOL targeted route
     if manifest.get("use_school_route") and manifest.get("school_models"):
@@ -166,7 +282,12 @@ def main() -> None:
         "version": version,
         "mode": mode,
         "use_school_route": bool(manifest.get("use_school_route", False)),
+        "use_school_rank_route": bool(manifest.get("use_school_rank_route", False)),
+        "use_school_spec": bool(manifest.get("use_school_spec", False)),
+        "use_sierra_sch_cal": bool(manifest.get("use_sierra_sch_cal", False)),
+        "use_meta_ridge": bool(manifest.get("use_meta_ridge", False)),
         "use_home_appl_eb_cap": bool(manifest.get("use_home_appl_eb_cap", False)),
+        "use_eb_cap_log1p": bool(manifest.get("use_eb_cap_log1p", False)),
         "use_sparse_nonpromo_cal": bool(manifest.get("use_sparse_nonpromo_cal", False)),
         "models": names,
         "model_sha256": expected_hashes,

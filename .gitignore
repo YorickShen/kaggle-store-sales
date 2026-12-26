@@ -6,6 +6,9 @@ data/processed/*.csv
 data/processed/*.npz
 data/processed/v11/
 data/processed/v12/
+data/processed/v13/
+data/processed/v14/
+data/processed/v15/
 *.parquet
 *.csv.gz
 *.zip

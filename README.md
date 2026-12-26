@@ -2,12 +2,60 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Public LB (`v12`, ref `60380821`)**: **`0.36803`** (`-0.06474` vs. baseline `0.43277`, `-0.00012` vs. `v11` `0.36815`, `-0.00055` vs. `v10_c3` `0.36858`, `-0.00110` vs. unshifted `v10_c2` `0.36913`)  
-> **Best Strict Leak-Free 6-Fold CV (`v12`)**: **`F4_all33 = 0.37382`** (`32f = 0.36917`, `SCH = 0.50051`, `S15o = 0.39259`, `S16o = 0.37679`, `SeasO = 0.38474`, `All6o = 0.37737`; **`-0.00143` vs. `v11` `0.37525`**, zero early-stopping leakage, zero LB-tuned shifts)
+> **Best Public LB (`v14`, ref `60482254`, Rank `356 / 1,358`)**: **`0.36725`** (`-0.06552` vs. baseline `0.43277`, `-0.00030` vs. `v13` `0.36755`, `-0.00078` vs. `v12` `0.36803`, `-0.00090` vs. `v11` `0.36815`, `-0.00133` vs. `v10_c3` `0.36858`)  
+> **Best Strict Leak-Free 6-Fold CV (`v14`)**: **`F4_all33 = 0.37272`** (`32f = 0.36769`, `SCH = 0.50799`, `S15o = 0.39022`, `S16o = 0.37543`, `SeasO = 0.38287`, `All6o = 0.37601`; **`-0.00026` F4 / `-0.00049` 32f / `-0.00061` SeasO / `-0.00037` All6o vs. `v13`**, zero early-stopping leakage, zero LB-tuned shifts, zero external data)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
-## 1. `v12` 严格无泄漏 6 折升级（官方 6 张表，零外部数据）
+## 0. `v14` 多范式突破（TSFM + TabM + Seq2Seq WaveNet + 递归滚动 GBDT）
+
+在 `v13` 基础上引入 **4 个全新建模范式**（全部严格遵守官方 6 张表、零外部数据、零早停泄漏，`data/processed/v14/` 非破坏隔离）：
+1. **严格因果新特征包（`src/features_v14.py`）**：反事实零泄漏 `max_diff = 0.0`；新增 `payday_clock_tx_te`（门店 × 发薪时钟距离 × 周末 EB 交易残差）、`promo_lead_v14`（已知未来促销前瞻 `lead1..3 / next3 / next7 / days_to_next_promo`）、`cond_promo_v14`（180 天条件促销/非促销均值与收缩弹性 `promo_lift_eb`）以及原点精确 `dow_ewma`（`alpha=0.70/0.88`）。
+2. **预训练时序基础模型（`src/train_chronos2_v14.py`）**：启用 `cross_learning=True` 按品类组注意力跨 54 家门店协同推理 + 19 分位数期望积分（避免零膨胀中位数坍缩）：
+   - **`tsfm_chronos3_base_v14`**（`amazon/chronos-3-base`, `ctx_len=512`, 零训练）：`F1 = 0.37917`（零样本击败 `CatBoost` 与 `XGB-ETS`），`32f = 0.37764`、`32f_bias = +0.0011`、`S16o = 0.38511`、`corr = 0.9463`，**全局 32 族 Simplex 直接拿下 13.52% 权重（第 2 名）**！
+   - **`tsfm_chronos2_zs_v14`**（`amazon/chronos-2`, `ctx_len=1024`, 零训练）：`32f = 0.38448`、`SeasO = 0.40234`、**`corr = 0.9274`**，拿下 **5.91% 权重**。
+3. **ICLR 2025 表格深度集成 `TabM`（`src/train_tabm_v14.py`）**：`k=32` BatchEnsemble MLP + `PiecewiseLinearEmbeddings`（复用 `StoreHistoryV13` + `v14` 新特征）：
+   - **`nn_tabm_v14`**（直接回归）：**`F4_all33 = 0.38016`、`32f = 0.37307`、`S16o = 0.37858`**，全面击败 `v13` 全部 GBDT（`GROCERY II = 0.5795` 创单模最佳）。
+   - **`nn_tabm_hurdle_v14`**（双头 Hurdle）：`F4_all33 = 0.38180`、`32f = 0.37381`、`zero_mse_share = 0.184` / `zero_bias = +0.2358`。
+4. **原始长序列 `Seq2Seq Dilated WaveNet`（`src/train_wavenet_v14.py`）**：256 天扩张因果卷积（`d=[1..64]`）+ 非共享 BiGRU 解码器 + Hurdle 头：`32f = 0.37665`、`zero_mse_share = 0.186`、`corr vs adaptive_cal = 0.9613`。
+5. **M5 第 1 名范式递归 1 步滚动 GBDT（`src/train_gbdt_v14.py`）**：`gbdt_xgb_recursive_v14`（`32f = 0.37634`、`All6o = 0.38780`、**`zero_mse_share = 0.179` / `zero_bias = +0.2298` 创全场最低**，拿下 **11.26% 全局权重第 3 名**！）与 `gbdt_lgb_recursive_v14`（`corr = 0.9575`）。
+6. **多范式嵌套 Stacking（`src/ensemble_v14.py`）**：`horizon_simplex (reg_h=0.15)` + 解耦 `32f` 条件 Ridge（`alpha=12000`）+ 联合门控 `SCHOOL mean_rank top-3`（`['nn_hurdle_matched_v11', 'nn_hurdle_matched_v13', 'sch_lgb_dir']`, `TEST SCH7=401.5`）+ 跨季节 Sierra 校准（`shrink=0.6`）+ `HOME APPLIANCES log1p EB cap`（宏观 GBDT 软协调 `lam=(0,0)` 未过门控自动拒绝）。
+
+| 模型 / 集成 | `F4_all33` | `F4_32f` | `S15o` | `S16o` | `SeasO` | `All6o` | `zero_bias` | `Public LB` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `tsfm_chronos2_zs_v14` (零训练) | `0.39540` | `0.38448` | `0.40597` | `0.39870` | `0.40234` | `0.39764` | `+0.2445` | — |
+| `tsfm_chronos3_base_v14` (零训练) | `0.38714` | `0.37764` | `0.42783` | `0.38511` | `0.40695` | `0.39362` | `+0.2366` | — |
+| `nn_wavenet_seq2seq_v14` | `0.38756` | `0.37665` | `0.42079` | `0.38713` | `0.40425` | `0.39300` | `+0.2477` | — |
+| `gbdt_xgb_recursive_v14` | `0.38454` | `0.37634` | `0.40395` | `0.38509` | `0.39460` | `0.38780` | **`+0.2298`** | — |
+| `nn_tabm_hurdle_v14` | `0.38180` | `0.37381` | `0.40213` | `0.37986` | `0.39111` | `0.38482` | `+0.2358` | — |
+| `nn_tabm_v14` | `0.38016` | `0.37307` | `0.40125` | `0.37858` | `0.39004` | `0.38337` | `+0.2446` | — |
+| `v13` Winner | `0.37298` | `0.36818` | `0.39112` | `0.37574` | `0.38348` | `0.37639` | `+0.2314` | `0.36755` (#369) |
+| **`v14` Winner** (20 模多范式) | **`0.37272`** | **`0.36769`** | **`0.39022`** | **`0.37543`** | **`0.38287`** | **`0.37601`** | **`+0.2293`** | **`0.36725` (#356)** |
+
+> `submissions/sub_v14.csv`（28,512 行，SHA256 `91c5062d48ac0fd6...`，Kaggle ref `60482254`，**Public LB `0.36725`，Rank `356 / 1,358`**）：`mean = 435.43`、`logm = 3.59188`、`SCH7 = 450.6`、`2017-08-16 = 444.57`、`2017-08-30 = 426.69`、`2017-08-31 = 388.88`。
+
+## 1. `v13` Route-A 严格无泄漏 6 折升级（官方 6 张表，零外部数据）
+
+针对 `v12` 审计暴露的 4 类根因，完成非破坏性隔离升级（`data/processed/v13/`）：
+1. **原点精确因果特征 + 滚动分位数（`src/features_v13.py`）**：修复 `tx_dow4` / `pred_log_tx` / `local_13w/39w` 训练集内跨步长泄漏（Test A/B 反事实零泄漏 `max_diff = 0.0`），升级为 3 通道步长匹配 Stage-1 `transactions`（`F4 shock_corr = +0.7165` vs `v12 +0.6794`，`S16 = +0.4784` vs `v12 +0.4411`），新增 7 个因果滚动分位数（`q50_14/28/91`、`q20_28`、`q80_28/91`、`max_28`）。
+2. **修复并扩充多范式面板网络（`src/panel_data_v13.py`, `src/train_panel_nn_v13.py`, `src/train_v10_ported_v13.py`）**：移除未中心化 `log_tx` 列，补入 Sierra BTS 与分位数特征，`HurdleNetV13` 增加 `LayerNorm` 与真实 `log1p(tx)` 辅助监督（`nn_hurdle_store_v13` 创单模 `All6_32f = 0.37442`、`SeasO = 0.38787` 最佳；`nn_hurdle_matched_v13` 创 `F4_32f = 0.37117` 最佳；`nn_spline_v13` `GROCERY II = 0.5745`），并移植 `DLinear`/`Spline` 与 4 个 `SCHOOL` 专项子模型。
+3. **8 桶 Hurdle / ETS-Margin / Direct GBDT（`src/train_gbdt_v13.py`）**：`gbdt_xgb_hurdle_8b_v13`（`All6o = 0.38375`）较 `v11` 全面提分（`F4_32f = 0.37370`, `S15o = 0.39850`, `S16o = 0.38133`），4 模等权 `eq_gbdt_v13` 达 `F4_32f = 0.37260`, `SeasO = 0.38953`。
+4. **解耦 `32f` 条件 Ridge 元学习 + 嵌套 Friedman `mean_rank` `SCHOOL` 路由 + 跨季节 Sierra 校准 + `log1p` EB 封顶（`src/ensemble_v13.py`）**：剔除高方差 `SCHOOL` 对 32 品类权重与 Ridge 的污染，并在 20 候选池上使用 6 折完全一致的 `mean_rank top-4` 路由（`['nn_hurdle_matched_v11', 'nn_hurdle_matched_v13', 'nn_hurdle_store_v11', 'sch_lgb_dir']`），**6/6 折全面战胜 `v12`**。
+
+| 方案 / 代表单模 | `F4_all33` | `F4_32f` | `F4_SCH` | `S15o` | `S16o` | `SeasO` | `All6o` | `h1–3` | `h9–16` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `nn_hurdle_matched_v13` (4s SWA) | `0.37675` | **`0.37117`** | `0.52504` | `0.39848` | `0.37992` | `0.38928` | `0.38083` | `0.36182` | `0.38468` |
+| `nn_hurdle_store_v13` (4s SWA) | `0.37745` | `0.37181` | `0.52703` | **`0.39646`** | **`0.37916`** | **`0.38787`** | `0.38083` | `0.36215` | `0.38470` |
+| `gbdt_xgb_hurdle_8b_v13` | `0.38076` | `0.37370` | `0.56161` | `0.39850` | `0.38133` | `0.38998` | `0.38375` | `0.36412` | `0.38845` |
+| `eq_gbdt_v13` (4 模 8 桶等权) | `0.38104` | `0.37260` | `0.59055` | `0.39782` | `0.38113` | `0.38953` | `0.38379` | `0.36488` | `0.38834` |
+| `v12` Winner (LB `0.36803`) | `0.37382` | `0.36917` | **`0.50051`** | `0.39259` | `0.37679` | `0.38474` | `0.37737` | `0.35828` | `0.38155` |
+| **`v13` Winner (LB `0.36755`)** | **`0.37298`** | **`0.36818`** | `0.50282` | **`0.39112`** | **`0.37574`** | **`0.38348`** | **`0.37639`** | **`0.35768`** | **`0.38044`** |
+
+> `submissions/sub_v13.csv`（28,512 行，SHA256 `a003957c5832...`，两次独立运行哈希完全一致，Kaggle ref `60402942`，**Public LB `0.36755`**）：`mean = 433.05`、`logm = 3.59083`、`SCH7 = 453.3`、`2017-08-16 = 444.95`、`2017-08-30 = 420.18`、`2017-08-31 = 382.87`（6 折明细：`F1 0.37281` / `F2 0.36217` / `F3 0.37941` / `F4 0.37727` / `S15 0.39112` / `S16 0.37574`）。
+
+---
+
+## 2. `v12` 严格无泄漏 6 折升级（官方 6 张表，零外部数据）
 
 在 `v11` 基础上，逐项落地并通过了以下结构性升级（`data/processed/v12/` 非破坏隔离）：
 1. **`isolated_blanks` 促销 A/B（`src/promo_ab_v12.py`）**：保留 `2017-08-16` 整日异常修复（`17.137 → 9.017`），在 `F3/F4/S16` 上验证 `with_blanks` 三折全面优于 `whole_only`（标记门店日 `0.39400 → 0.36971`，`-0.02429`）。
@@ -28,7 +76,7 @@
 
 ---
 
-## 2. `v11` 严格无泄漏 6 折基准（当前已提交最佳 Public LB `0.36815`）
+## 3. `v11` 严格无泄漏 6 折基准（当前已提交最佳 Public LB `0.36815`）
 
 `v11` 修复了 `v10` 中的两处验证泄漏与可复现性问题：
 1. **统一 6 折验证（`src/cv_v11.py`）**：保留 `F1–F4`（`2017-06-13..08-15`），新增 `S15`（`2015-08-16..31`）与 `S16`（`2016-08-16..31`）季节对齐伪测试折，使用 `warm-open` 掩码剔除闭店日与 `S15` 冷启动新店 Store 42，并直接从 `train.csv`/`test.csv` 读取真实原始 `onpromotion`。
@@ -56,7 +104,7 @@
 
 ---
 
-## 3. 历史迭代记录 (v0.1 – v10_c3)
+## 4. 历史迭代记录 (v0.1 – v10_c3)
 
 统一在 **4 折连续不重叠 16 天滚动验证集（`2017-06-13 ~ 2017-08-15`）** 下评估（历史旧版本脚本已归档在 Git 历史中，当前主干仅保留最新干净流水线）：
 
@@ -77,7 +125,7 @@
 
 ---
 
-## 4. 项目结构 (Clean Layout)
+## 5. 项目结构 (Clean Layout)
 
 ```text
 store-sales/
