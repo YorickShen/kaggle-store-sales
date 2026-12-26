@@ -3,7 +3,7 @@
 Adds:
   - Per-series `x`:
       * `cond_promo_v14` (4): `[mp_180 - mu, mnp_180 - mu, pfrac_180, plift_eb]` strictly at `origin`
-      * `promo_lead_v14` (8): `[lead1..3, next3, next7, prev3, days_to_next/16, days_since_last/60]`
+      * `promo_back_v14` (2): `[prev3 / 3.0, days_since_last / 60.0]` (backward-looking, zero right-boundary shift)
       * `dow_ewma` (2): `[ew70 - mu, ew88 - mu]` origin-exact strictly `< origin`
   - Store-level `ctx`:
       * `payday_clock_tx_te` (1): strictly causal store x payday-clock x weekend tx residual
@@ -72,9 +72,9 @@ class StoreHistoryV15(StoreHistoryV13):
         cp[:, :, 0] -= mu
         cp[:, :, 1] -= mu
 
-        pl = self.promo_lead_v14[t_p, store].copy()
-        pl[:, :, 6] /= 16.0
-        pl[:, :, 7] /= 60.0
+        pl_prev3 = (self.promo_lead_v14[t_p, store, :, 5] / 3.0)[..., None]
+        pl_dsl = (self.promo_lead_v14[t_p, store, :, 7] / 60.0)[..., None]
+        pl = np.concatenate([pl_prev3, pl_dsl], axis=-1)
 
         de = self.dow_ewma[t_obs, store].copy()
         de[:, :, 0] -= mu

@@ -2,10 +2,30 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Public LB (`v14`, ref `60482254`, Rank `356 / 1,358`)**: **`0.36725`** (`-0.06552` vs. baseline `0.43277`, `-0.00030` vs. `v13` `0.36755`, `-0.00078` vs. `v12` `0.36803`, `-0.00090` vs. `v11` `0.36815`, `-0.00133` vs. `v10_c3` `0.36858`)  
-> **Best Strict Leak-Free 6-Fold CV (`v14`)**: **`F4_all33 = 0.37272`** (`32f = 0.36769`, `SCH = 0.50799`, `S15o = 0.39022`, `S16o = 0.37543`, `SeasO = 0.38287`, `All6o = 0.37601`; **`-0.00026` F4 / `-0.00049` 32f / `-0.00061` SeasO / `-0.00037` All6o vs. `v13`**, zero early-stopping leakage, zero LB-tuned shifts, zero external data)
+> **Best Public LB (`v14`, ref `60482254`, Rank `356 / 1,360`)**: **`0.36725`** (`-0.06552` vs. baseline `0.43277`, `-0.00030` vs. `v13` `0.36755`, `-0.00078` vs. `v12` `0.36803`, `-0.00090` vs. `v11` `0.36815`, `-0.00133` vs. `v10_c3` `0.36858`)  
+> **Best Strict Leak-Free 6-Fold CV (`v15b`, ref `60495239`, LB `0.36734` #361)**: **`F4_all33 = 0.37191`** (`32f = 0.36714`, `SCH = 0.50098`, `S15o = 0.38979`, `S16o = 0.37545`, `SeasO = 0.38266`, `All6o = 0.37540`; **`-0.00081` F4 / `-0.00055` 32f / `-0.00021` SeasO / `-0.00061` All6o vs. `v14`**, zero early-stopping leakage, zero LB-tuned shifts, zero external data)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
+
+## -1. `v15 / v15b` 零断崖双轴 Chronos + 离散计数分布头 + 扩容 TabM（新最佳严格 6 折 CV）
+
+在 `v14` 基础上定位并修复了两处关键边界悬崖，并新增离散计数分布神经网络与扩容跨店上下文 `TabM`（全部严格遵守官方 6 张表、零外部数据、零早停泄漏，`data/processed/v15/` 非破坏隔离）：
+1. **消除 `StoreHistoryV15` 右边界截断（`src/panel_data_v15.py`）**：`features_v14.py` 的 `promo_lead_v14` 在 `val_end` 截断导致前瞻通道在 `h=14..16` 塌陷（`F4 SCHOOL h=16 +0.2913`）；改为仅保留后向无边界偏移通道 `prev3 / 3.0` 与 `days_since_last / 60.0`，搭配 `cond_promo_v14` / `dow_ewma` / `payday_clock_tx_te`，通过零泄漏自测（`x=(2,33,115), ctx=(2,46), dx=0.0, dc=0.0`）。
+2. **彻底消除 Chronos-3 `h=16` 断崖（`src/train_chronos2_v14.py --no-lead1` + `src/train_chronos_v15.py`）**：原 `p_lead1[-1]=0.0` 截断在 `h=16`（测试集 8/31 发薪日）引发 `+0.06`～`+0.08` RMSLE 断崖（`chronos3_base_v14` `S15 h16 = 0.6089`）。替换为无截断 `p_lag1` 并构建双轴（family-grouped + store-grouped）干净底座：
+   - **`tsfm_chronos3_base_clean_v15`**（`ctx=512`, 零样本）：**`S15o` 从 `0.42783` 暴降至 `0.39914`（`-0.02869`！）**，`All6o = 0.38779`（`-0.00583`，零样本持平训练态 `gbdt_xgb_recursive_v14`），`F4_32f = 0.37636`，**全局 32f Simplex 第 1 名权重 `16.42%`**！
+   - **`tsfm_chronos3_small_clean_v15`**（`ctx=1024`, 零样本）：`F4_all33` 从 `0.39108` 降至 **`0.38574`（`-0.00534`）**，`H 9-16` 直降 **`-0.00953`**，`All6o = 0.39201`，权重 **`6.53%`**。
+   - **`tsfm_chronos2_store1k_v15`**（按门店 33 品类跨注意力，`ctx=1024`, 零样本）：`F4_all33 = 0.39357`（`32f = 0.38211`，优于 `v14` family-grouped `-0.00237`），权重 **`4.13%`**（**干净 Chronos 家族总权重跃升至 `27.08%`**）。
+3. **离散计数 6 桶 + 连续尾部网络 `CountHurdleNetV15`（`src/train_panel_nn_v15.py`）**：针对 11 个低频离散品类显式建模 `{0, (0,1.5], 2, 3, 4, ≥5}` 分布，`F4_all33 = 0.37704`、**`SCH = 0.51505`（较 `v13` `-0.0100`）**、**`GROCERY II = 0.5879`（`-0.0049`）**，拿下 **全局 32f 第 2 名权重 `12.20%`**。
+4. **扩容跨店上下文 `TabM`（`src/train_tabm_v15.py`）**：`d_block=512, n_blocks=3, k=32, 3 seeds` + `store_mean_mu / store_promo_frac / fam_chain_mu`：**`F4_32f = 0.37197`（较 `v14` `-0.00110`）**、`GROCERY II = 0.5764`、`LINGERIE = 0.6119`，权重 `3.67%`。
+5. **均衡 6 折 Stacking + `school_top6_simplex`（`src/ensemble_v15.py`）**：采用 `(0.40, 0.35, 0.25)` 季节均衡评分、收紧 `cond_ridge (alpha=8000)` 要求 `Seas_32f` 严格不退化，并升级为 `school_top6_simplex(0.05) + sierra_cal(0.6)`（6 折全线优于 `v14`，`F4 SCH: 0.5080 → 0.5010`）。
+
+| 版本 | 模型数 / 关键变化 | `F4_all33` | `F4_32f` | `F4_SCH` | `S15o` | `S16o` | `SeasO` | `All6o` | `Public LB` |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `v14` Winner | 20 模多范式（含 `p_lead1` Chronos） | `0.37272` | `0.36769` | `0.50799` | `0.39022` | `0.37543` | `0.38287` | `0.37601` | **`0.36725` (#356)** |
+| `v15` | 26 模（`CountHurdleNet` + `TabM-big` + `alpha=5k`） | **`0.37182`** | **`0.36706`** | **`0.50098`** | `0.39053` | **`0.37532`** | `0.38297` | `0.37545` | `0.36736` (#362) |
+| **`v15b` (Best CV)** | **26 模（零断崖 Chronos `27.1%` + `alpha=8k`）** | `0.37191` | `0.36714` | **`0.50098`** | **`0.38979`** | `0.37545` | **`0.38266`** | **`0.37540`** | `0.36734` (#361) |
+
+> **诚实说明**：`v15b` 在全部 3 个严格 6 折晋级门控上全面超越 `v14`（`dF4=-0.00081, d32f=-0.00055, dSeas=-0.00021, dAll6=-0.00061`），Public LB 与 `v14` 相差仅 `+0.00009`（单 16 天测试窗口噪声范围内），因此不再针对单窗口做 LB 试探。`sub_v14.csv`（`0.36725`, #356）保留为最佳 Public LB，`sub_v15b.csv`（ref `60495239`, SHA256 `b5df71402436ebcb...`, `mean=434.87`, `2017-08-31=394.24`）保留为最佳严格 6 折 CV 基准。
 
 ## 0. `v14` 多范式突破（TSFM + TabM + Seq2Seq WaveNet + 递归滚动 GBDT）
 

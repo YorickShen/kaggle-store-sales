@@ -84,6 +84,14 @@ def main() -> None:
         hw = np.asarray(manifest["horizon_weights"], dtype=np.float64)
         for bi, (lo, hi) in enumerate(manifest["horizon_bands"]):
             pred_log[lo:hi] = np.tensordot(hw[bi], test_stack[:, lo:hi], axes=(0, 0))
+    elif mode == "promo_simplex" and manifest.get("promo_weights") is not None:
+        from src.features_v12 import load_promos_v12
+        pw = np.asarray(manifest["promo_weights"], dtype=np.float64)
+        p_test = load_promos_v12(panel, "TEST")[1688:1704] > 0.0
+        pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
+        for pv_i, pv in ((0, False), (1, True)):
+            mk = p_test == pv
+            pred_log[mk] = np.tensordot(pw[pv_i], test_stack, axes=(0, 0))[mk]
     elif weights.ndim == 1:
         pred_log = np.tensordot(weights, test_stack, axes=(0, 0))
     else:
@@ -108,6 +116,38 @@ def main() -> None:
         else:
             pred_log = pred_adj
         print(f"[make_submission] Applied conditional Ridge meta-stacker alpha={mc['alpha']:g} (exclude_school={bool(mc.get('exclude_school', False))})")
+
+    # Optional v15 promo-split conditional Ridge meta-stacker
+    if manifest.get("use_promo_split_ridge") and manifest.get("promo_split_ridge_cfg") is not None:
+        from src.ensemble_v13 import build_meta_context_v13, build_meta_matrix
+        from src.features_v12 import load_promos_v12
+        pc = manifest["promo_split_ridge_cfg"]
+        meta_ctx = build_meta_context_v13(panel)["TEST"]
+        X_te = build_meta_matrix(test_stack, pred_log, meta_ctx)
+        p_flat = (load_promos_v12(panel, "TEST")[1688:1704] > 0.0).ravel()
+        pred_adj = pred_log.ravel().copy()
+        for pv, tag in ((False, "nopromo"), (True, "promo")):
+            bc = pc["branches"][tag]
+            mh = p_flat == pv
+            mu = np.asarray(bc["mu"], dtype=np.float64)
+            sd = np.asarray(bc["sd"], dtype=np.float64)
+            beta = np.asarray(bc["beta"], dtype=np.float64)
+            pred_adj[mh] = np.clip(pred_adj[mh] + ((X_te[mh] - mu) / sd) @ beta, 0.0, 18.0)
+        pred_adj = pred_adj.reshape(HORIZON, N_STORES, N_FAMILIES)
+        if pc.get("exclude_school", True):
+            pred_sch = pred_log[:, :, panel.school_idx].copy()
+            pred_log = pred_adj
+            pred_log[:, :, panel.school_idx] = pred_sch
+        else:
+            pred_log = pred_adj
+        print(f"[make_submission] Applied promo-split conditional Ridge alpha={pc['alpha']:g}")
+
+    # Optional v15 per-family shrunk residual bias calibration
+    if manifest.get("use_fam_bias_cal") and manifest.get("fam_bias_cfg") is not None:
+        fc = manifest["fam_bias_cfg"]
+        shifts = np.asarray(fc["shifts"], dtype=np.float64)
+        pred_log = np.clip(pred_log - shifts[None, None, :], 0.0, 18.0)
+        print(f"[make_submission] Applied per-family shrunk bias cal gamma={fc['gamma']:g}")
 
     # Optional v14 Zero-Jensen Two-Way Mean-Log Macro Reconciliation
     if manifest.get("use_macro_reconcile") and manifest.get("macro_reconcile_cfg") is not None:
@@ -150,6 +190,22 @@ def main() -> None:
             raise RuntimeError(f"Missing SCHOOL rank-route models: {missing}")
         pred_log[:, :, panel.school_idx] = np.mean([lookup[nm] for nm in sel], axis=0)
         print(f"[make_submission] Applied SCHOOL mean-rank top-{len(sel)} routing: {sel}")
+
+    # Optional v15 nested SCHOOL top-6 regularized simplex
+    if manifest.get("use_school_top6_simplex") and manifest.get("school_top6_cfg") is not None:
+        tcfg = manifest["school_top6_cfg"]
+        sp = DATA_PROCESSED_DIR / tcfg["school_spec_rel_path"]
+        actual_s = sha256_file(sp)
+        if actual_s != tcfg["school_spec_sha256"]:
+            raise RuntimeError(f"SHA256 mismatch for {sp}: expected {tcfg['school_spec_sha256']}, got {actual_s}")
+        sz = np.load(sp, allow_pickle=True)
+        lookup = {nm: test_stack[i, :, :, panel.school_idx] for i, nm in enumerate(names)}
+        for j, snm in enumerate(sz["model_names"]):
+            lookup[str(snm)] = np.asarray(sz["test_models"][j], dtype=np.float64)
+        sel = list(tcfg["selected_models"])
+        sw = np.asarray(tcfg["weights"], dtype=np.float64)
+        pred_log[:, :, panel.school_idx] = np.tensordot(sw, np.stack([lookup[nm] for nm in sel], axis=0), axes=(0, 0))
+        print(f"[make_submission] Applied SCHOOL top-6 simplex: {sel} w={np.round(sw, 3).tolist()}")
 
     # Optional v13 dedicated SCHOOL specialist blend
     if manifest.get("use_school_spec") and manifest.get("school_spec_cfg") is not None:
@@ -283,9 +339,12 @@ def main() -> None:
         "mode": mode,
         "use_school_route": bool(manifest.get("use_school_route", False)),
         "use_school_rank_route": bool(manifest.get("use_school_rank_route", False)),
+        "use_school_top6_simplex": bool(manifest.get("use_school_top6_simplex", False)),
         "use_school_spec": bool(manifest.get("use_school_spec", False)),
         "use_sierra_sch_cal": bool(manifest.get("use_sierra_sch_cal", False)),
         "use_meta_ridge": bool(manifest.get("use_meta_ridge", False)),
+        "use_promo_split_ridge": bool(manifest.get("use_promo_split_ridge", False)),
+        "use_fam_bias_cal": bool(manifest.get("use_fam_bias_cal", False)),
         "use_home_appl_eb_cap": bool(manifest.get("use_home_appl_eb_cap", False)),
         "use_eb_cap_log1p": bool(manifest.get("use_eb_cap_log1p", False)),
         "use_sparse_nonpromo_cal": bool(manifest.get("use_sparse_nonpromo_cal", False)),

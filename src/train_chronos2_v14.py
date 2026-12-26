@@ -68,6 +68,7 @@ def _build_fold_dfs(
     cal_v12: np.ndarray,
     hol_v12: np.ndarray,
     oil_f: np.ndarray,
+    no_lead1: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame, list[dict]]:
     """Build strictly causal (context_df, future_df, lora_inputs) for one fold.
 
@@ -82,8 +83,14 @@ def _build_fold_dfs(
 
     promos = load_promos_v12(panel, fold_name)[:T_end].astype(np.float32)
     lpromo = np.log1p(np.clip(promos, 0.0, None))
-    p_lead1 = np.zeros_like(lpromo)
-    p_lead1[:-1] = lpromo[1:]
+    if no_lead1:
+        p_shift = np.zeros_like(lpromo)
+        p_shift[1:] = lpromo[:-1]
+        p_shift_col = "p_lag1"
+    else:
+        p_shift = np.zeros_like(lpromo)
+        p_shift[:-1] = lpromo[1:]
+        p_shift_col = "p_lead1"
 
     # Causal log_tx strictly < cutoff
     tx_ok = (panel.raw_tx[:cutoff] > 0) & panel.tx_present[:cutoff]
@@ -126,7 +133,7 @@ def _build_fold_dfs(
             "timestamp": ts_ctx_rep,
             "target": y_ctx[:, :, fi].T.ravel(),
             "lpromo": lpromo[start:cutoff, :, fi].T.ravel(),
-            "p_lead1": p_lead1[start:cutoff, :, fi].T.ravel(),
+            p_shift_col: p_shift[start:cutoff, :, fi].T.ravel(),
             "wknd": np.tile(wknd[start:cutoff], N_STORES),
             "eff_pd": np.tile(is_eff_pd[start:cutoff], N_STORES),
             "hol_nat": hol_nat[start:cutoff].T.ravel(),
@@ -141,7 +148,7 @@ def _build_fold_dfs(
             "item_id": item_fut,
             "timestamp": ts_fut_rep,
             "lpromo": lpromo[cutoff:T_end, :, fi].T.ravel(),
-            "p_lead1": p_lead1[cutoff:T_end, :, fi].T.ravel(),
+            p_shift_col: p_shift[cutoff:T_end, :, fi].T.ravel(),
             "wknd": np.tile(wknd[cutoff:T_end], N_STORES),
             "eff_pd": np.tile(is_eff_pd[cutoff:T_end], N_STORES),
             "hol_nat": hol_nat[cutoff:T_end].T.ravel(),
@@ -232,10 +239,14 @@ def main() -> None:
     parser.add_argument("--lora-lr", type=float, default=1e-4)
     parser.add_argument("--no-cross-learning", action="store_true")
     parser.add_argument("--smoke-test", action="store_true")
+    parser.add_argument("--no-lead1", action="store_true")
+    parser.add_argument("--out-dir", type=str, default=str(V14_DIR))
     parser.add_argument("--name", type=str, default=None)
     args = parser.parse_args()
 
     t0 = time.time()
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     V14_DIR.mkdir(parents=True, exist_ok=True)
     panel = load_panel_v11(verify_dates=True)
     zcal = np.load(V12_DIR / "calendar_v12.npz")
@@ -261,7 +272,7 @@ def main() -> None:
     if args.smoke_test:
         fs = FOLDS_V11[3]  # F4
         tf = time.time()
-        ctx_df, fut_df, _ = _build_fold_dfs(panel, fs.name, fs.cutoff, args.ctx_len, cal_v12, hol_v12, oil_f)
+        ctx_df, fut_df, _ = _build_fold_dfs(panel, fs.name, fs.cutoff, args.ctx_len, cal_v12, hol_v12, oil_f, no_lead1=args.no_lead1)
         pipe = base_pipe
         if args.lora and args.model == "chronos2":
             lora_in = _build_lora_inputs(ctx_df, panel, max(0, fs.cutoff - args.ctx_len), fs.cutoff)
@@ -283,6 +294,8 @@ def main() -> None:
         yt = panel.log_sales[fs.val_start : fs.val_end + 1]
         r = float(np.sqrt(np.mean((pred - yt) ** 2)))
         print(f"[smoke-test] {name} F4 RMSLE={r:.5f} bias={(pred-yt).mean():+.5f} time={time.time()-tf:.1f}s")
+        h_r = [float(np.sqrt(np.mean((pred[h] - yt[h]) ** 2))) for h in (13, 14, 15)]
+        print(f"[smoke-test] {name} F4 h14={h_r[0]:.5f} h15={h_r[1]:.5f} h16={h_r[2]:.5f} (h16-h14={h_r[2]-h_r[0]:+.5f})")
         # Print residual corr vs v13!
         y_log, _, _ = get_fold_ground_truth(panel)
         e_new = (pred - yt).ravel()
@@ -295,12 +308,12 @@ def main() -> None:
 
     for fs in ALL_FOLDS_AND_TEST:
         tf = time.time()
-        ckpt = V14_DIR / f"_ckpt_{name}_{fs.name}.npy"
+        ckpt = out_dir / f"_ckpt_{name}_{fs.name}.npy"
         if ckpt.is_file():
             pred = np.load(ckpt)
             print(f"  [{name}] {fs.name:4s} loaded cached checkpoint", flush=True)
         else:
-            ctx_df, fut_df, _ = _build_fold_dfs(panel, fs.name, fs.cutoff, args.ctx_len, cal_v12, hol_v12, oil_f)
+            ctx_df, fut_df, _ = _build_fold_dfs(panel, fs.name, fs.cutoff, args.ctx_len, cal_v12, hol_v12, oil_f, no_lead1=args.no_lead1)
             pipe = base_pipe
             if args.lora and args.model == "chronos2":
                 lora_in = _build_lora_inputs(ctx_df, panel, max(0, fs.cutoff - args.ctx_len), fs.cutoff)
@@ -342,7 +355,7 @@ def main() -> None:
     e_nn = (np.load(DATA_PROCESSED_DIR / "v13" / "nn_hurdle_matched_v13.npz")["oof"][:4] - y_log[:4]).ravel()
     e_gb = (np.load(DATA_PROCESSED_DIR / "v13" / "gbdt_xgb_hurdle_8b_v13.npz")["oof"][:4] - y_log[:4]).ravel()
     print(f"  corr({name}, nn_hurdle_matched_v13)={np.corrcoef(e_new, e_nn)[0,1]:.4f} | corr({name}, xgb_8b_v13)={np.corrcoef(e_new, e_gb)[0,1]:.4f}")
-    save_model_preds(name, oof, test, {"model": repo, "lora": args.lora, "ctx_len": args.ctx_len, "cross_learning": cross_learn, "metrics": metrics}, out_dir=V14_DIR)
+    save_model_preds(name, oof, test, {"model": repo, "lora": args.lora, "ctx_len": args.ctx_len, "no_lead1": args.no_lead1, "cross_learning": cross_learn, "metrics": metrics}, out_dir=out_dir)
     print(f"[chronos] Saved {name} in {(time.time()-t0)/60:.2f} min.")
 
 
