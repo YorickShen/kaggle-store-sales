@@ -12,6 +12,10 @@ Distilled from `v0.1`–`v16` history (`README.md` & `reports/ensemble_summary_v
   - `res_cat_c3_v17`: **`F4_32f=0.37056`**, **`GROCERY II=0.5572`** (`-0.0113` vs `v16`!), `SeasO=0.39188`, `S15o=0.39999` (`4.9 min`).
 - **`v17` Direction B — Discrete-Count Distributional TabM**:
   - `nn_tabm_count_v17` (K=8 exact discrete-count + continuous tail, no `softplus` floor, +7 causal intermittency feats): `F4_32f=0.37402`, `LINGERIE=0.6148`, `S16o=0.38028`, `zero_mse_share=0.1893` (down from `nn_tabm_big_v15`'s `0.196`), `corr_32f=0.9793`.
+  - `nn_zinb_panel_v17` (exact ZINB PMF `c=0..24` + smooth tail joint-panel NN): `F4_all33=0.37723`, `F4_32f=0.37225`, **`SCHOOL=0.51163`** (strongest single-model `SCH` in `v11..v17`), **`CELEBRATION=0.5278`** (beats `v16` `0.5289`), `LINGERIE=0.6147`, `SeasO=0.38860`, `All6o=0.38092`.
+  - `gbdt_lgb_hurdle_v17` (unified multi-horizon 2-stage Platt-calibrated Hurdle LightGBM + Croston-SBA & zero-streak): **`F4_32f=0.37294`** (strongest LightGBM ever), **`LINGERIE=0.6135`**, `32f_bias=-0.0029`, `zero_mse_share=0.1905`, `corr_32f=0.9809`.
+- **`v17` Direction C — Foundation Scaling**:
+  - `tsfm_chronos3_large_ctx512_v17` (`amazon/chronos-3-large`, `ctx=512`, `--no-lead1`): `F4_32f=0.37492`, **`SeasO=0.38978`** (best TSFM seasonal score in project history; `S15o=0.39514`), `All6o=0.38605` (beats `c3_1k` despite half context), `corr_32f=0.9778`.
 - **Strict 6-fold leak-free CV (`src/cv_v11.py`)**: `F1–F4` (recent contiguous 16d) + `S15/S16` (Aug 16–31 seasonal pseudo-tests with warm-open store masks) tracks Public LB direction reliably (`v11 0.36815 → v12 0.36803 → v13 0.36755 → v14 0.36725 → v16 0.36717`).
 - **Causal promo repair (`v11/v12`)**: Repairing the `2017-08-16` promo anomaly (`17.137 → 9.017`) and isolated blanks (`with_blanks` beat `whole_only` by `-0.02429` on flagged store-days) while preserving genuine `2017-08-30` spike (`12.060`) is foundational.
 - **Long-context cross-institution zero-shot TSFMs (`v15/v16`)**:
@@ -33,7 +37,9 @@ Distilled from `v0.1`–`v16` history (`README.md` & `reports/ensemble_summary_v
 - **Manual Public LB scalar shifts**: Overfits a single 16-day window; strictly forbidden since `v11`.
 - **`series_id` in residual GBDTs over few anchor origins (`v17`)**: Memorized per-series mean residual bias over 5–13 windows (`10×` higher gain than any real feature), exploding `GROCERY II` from `0.56` to `0.613`. Always drop `series_id` in low-origin residual trees.
 - **Windows WDDM `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` + concurrent heavy CPU/GPU jobs (`v17`)**: Caused `CUBLAS_STATUS_EXECUTION_FAILED` on `Chronos-3`; run one heavy job at a time and use fresh per-origin subprocesses with per-family `empty_cache()`.
-- **4-bucket LightGBM over >1.2M rows/bucket (`v17`)**: Slower than 8-bucket (~25 min/fold CPU); use `--unified` multi-horizon mode (`~2 min/fold`).
+- **4-bucket LightGBM over >1.2M rows/bucket (`v17`)**: Slower than 8-bucket (~25 min/fold CPU); use `--unified` multi-horizon mode (`~2-6 min/fold`).
+- **Per-fold `Chronos-2` LoRA fine-tuning on `ctx=512` (`v17_09`)**: Catastrophic forgetting degraded `F4_32f` from zero-shot `0.38211` to `0.39421` (`F3=0.42474`, `F4=0.42000`), despite `corr_32f=0.9341`. Rejected and removed.
+- **Weekly-patched `PatchTST` trained from scratch (`v17_10`)**: Missed member gates (`F4_32f=0.37957`, `corr_32f=0.9641`, weak seasonal `SeasO=0.41378`). Rejected and removed.
 
 ## `v16` Active Ensemble Profile (12 Active Models, 5 Paradigms)
 
