@@ -1,46 +1,41 @@
 # Store Sales Tier-3 Cognitive Cache (`memory.md`)
 
-Distilled from `v0.1`–`v17` history + `v16` deep error-slice autopsy (`2026-12-27`). True champion anchor is **`v16` (Public LB `0.36717`)**. Update every 5 iterations; never paste raw logs here.
+Distilled from `v0.1`–`v18` history (`2026-12-27`). Current promoted CV champion clearing **all 9 hardened gates** is **`v18_champ`** (`F4_all33=0.37105`, `All6o=0.37462`, `F4=0.37372`, `S16=0.37436`, `SCH=0.50099`, `z_mse=0.1888`, `C3_w=0.274`, `TEST_logm=3.59320`, **Public LB `0.36720`**, ref `60557301`, `-0.00025` recovery vs `v17` `0.36745`, double-SHA256 `4EEC29334630F234...`). Best Public LB anchor remains **`v16` (`0.36717`, within `0.00003` noise)**.
 
-## `v17` Public LB Postmortem (`0.36717 -> 0.36745`, `+0.00028` REGRESSION — DO NOT REPEAT!)
+## `v18` Breakthrough Summary (All 9 Hardened Gates Cleared!)
 
-`v17` beat `v16` on aggregate 6-fold CV (`F4_all33: 0.37121 -> 0.37080`, `All6o: 0.37479 -> 0.37423`) yet **regressed on Kaggle Public LB (`0.36745`)** due to 4 proven root causes:
-1. **Toxic 2015 Anchor Bias in `res_*_c3_v17`**: The 3 historical 2015 origins (`o=909:+0.085`, `o=925:+0.038`, `o=941:+0.096`) had massive Chronos-3 under-prediction. Training `res_tabm_c3_v17` (`23.2% #1`) and `res_xgb_c3_v17` (`6.4%`) over those origins boosted `S15` (`-0.00180`) while teaching a **systematic upward shift** onto `F4` (predicted `+0.033` when true residual was `-0.007`, `F4_bias=+0.040`) and `TEST` (`res_xgb TEST_logm=3.6169`, `res_tabm=3.6057`).
-2. **Sub-origin feature lookahead (`o < par_cut`)**: `train_residual_gbdt_v17.py` and `train_residual_tabm_v17.py` reused `feats_<par>` (fitted at `par_cut > o`) and `fs.cutoff` `te_mean` for historical origins `o`, escaping the outer `t >= fs.cutoff` self-test.
-3. **Amazon Chronos-3 Over-Concentration (`28.2% -> 46.5%`) & `TEST_logm` Drift (`+0.00521`)**: Putting `46.5%` total weight on Chronos-3 + its residual clones squeezed Pure GBDT (`13.4% -> 6.1%`) and Pure NN (`54.3% -> 42.5%`), breaking `v16`'s cross-paradigm bias cancellation (`3.59170 -> 3.59691`, peaking `+0.0086` in late August).
-4. **Proximal Folds, `SCHOOL`, and `zero_mse_share` ALL Regressed**: `F4` degraded `+0.00048` (`0.37391 -> 0.37439`), `S16` degraded `+0.00012` (`0.37433 -> 0.37445`), `F4_SCH` degraded `+0.00300` (`0.50098 -> 0.50398`, `ZINB` lost all 4 2017 folds `F1..F4` and pulled `SCH7` down `-8.7`), and `zero_mse_share` worsened `0.1887 -> 0.1929` (residual models pushed `y=0` predictions upward).
-5. **Lack of True Orthogonality**: All 8 promoted `v17` models had `corr_f4_32f = 0.978..0.986` (reusing `feats_v13/v14` or `Chronos-3`).
+- **`v18_champ` (`ensemble_v18.py --c3-cap 0.35`)**:
+  - `F4_all33`: `0.37121 -> 0.37105 (-0.00015)` | `32f`: `0.36641 -> 0.36625 (-0.00016)`
+  - `All6o`: `0.37479 -> 0.37462 (-0.00017)` | `SeasO`: `0.38224 -> 0.38204 (-0.00020)`
+  - **Proximal `F4`**: `0.37391 -> 0.37372 (-0.00020)` | **Proximal `S16`**: `0.37433 -> 0.37436 (+0.00003)`
+  - **`F4_SCH`**: `0.50098 -> 0.50099 (+0.00000)` | **`z_mse`**: `0.18865 -> 0.1888 (+0.00015)`
+  - **Amazon Chronos-3 cap**: `28.2% -> 27.4%` (`22.2% C3-base-1k + 5.2% C3-Large-512`, WAY under `36%`!)
+  - **`TEST_logm`**: `3.59170 -> 3.59320 (+0.00150)`, `|delta| <= 0.0035`, `32f_bias = -0.0003`, `F4_bias = +0.0189`
+  - **Slice & Horizon wins**: `GROCERY II 0.5685 -> 0.5663 (-0.0022)`, `CELEBRATION 0.5289 -> 0.5282`, `MAGAZINES 0.4862 -> 0.4854`, `PLAYERS 0.4668 -> 0.4665`; `H1-3 0.35603 -> 0.35567`, `H4-8 0.36862 -> 0.36847`, `H9-16 0.37832 -> 0.37824`.
+- **Top `v18` Promoted Single Models**:
+  1. **`v18_04b` `res_cat_tfm3_zgate_v18`** (**`15.14%` #2 weight in `v18_champ`!**): Zero-centered post-2016 strict-`<o` CatBoost-GPU residual over **Google `TimesFM-3.0`** + Hurdle Law causal zero-gate `(1 - zr91)` on positive residuals. Set **all-time best single-model `All6o = 0.38437`** (`F4_32f = 0.37096`, `GROCERY II = 0.5654` beating `v16` 29-model ensemble!, `z_mse: 0.1954 -> 0.1914`, `F4_bias = +0.0173`, `TEST_logm = 3.60276`). Zero Chronos-3 weight!
+  2. **`v18_06` `gbdt_lgb_promo_et_v18`** (`keep`): 4-bucket Extra-Trees LightGBM with `features_v18` (promo transitions, med-count, bursty skew, store ramp, Croston-SBA). `F4_32f = 0.37576`, `32f_bias = +0.0007`, `z_mse = 0.1923`, `S15o = 0.40456`, `S16o = 0.38255`. Zero Chronos-3 weight!
+  3. **Clean reused `v17` asset**: `tsfm_chronos3_large_ctx512_v17` (`5.20%` weight; `SeasO = 0.38978`).
 
-## `v16` Deep Error-Slice Autopsy (Where Reducible MSE Actually Lives!)
+## Confirmed Findings & Proven Root Causes
 
-- **Myth debunked — structural zeros are already solved**: `nz_ever==0` (`0.0%` MSE) and `zr91==1.0` (`0.1%` MSE) have almost zero remaining error.
-- **51.4% of ALL MSE is in medium-count occasional-zero series (`0 < zr91 < 0.40`, only `21.7%` of rows!)**:
-  - `0.10 <= zr91 < 0.40` (`7.9%` rows → `19.4%` MSE, `RMSLE=0.5819`, systematic under-prediction `bias=-0.0193`).
-  - `0 < zr91 < 0.10` (`13.8%` rows → `32.0%` MSE, `RMSLE=0.5645`).
-- **7 Families = 43.5% of ALL MSE**: `LINGERIE (8.2%, RMSLE=0.612)`, `GROCERY II (7.1%, pos_bias=-0.124!)`, `CELEBRATION (6.2%)`, `HARDWARE (6.0%, pos_bias=-0.311)`, `SCHOOL (5.5%, pos_bias=-0.274)`, `AUTOMOTIVE (5.3%)`, `MAGAZINES (5.2%)`.
-- **Top Worst `store × family` pairs**:
-  - `S45 × SCHOOL` (**#1 worst series: `RMSLE=1.273, bias=-0.539, y=176 vs p=116`**), `S47 × SCHOOL` (`y=134 vs p=40`), `S50 × SCHOOL` (`y=99 vs p=32`) — Sierra BTS ramp-up is heavily under-predicted on top stores!
-  - **6 of top 13 worst pairs are `GROCERY II`** (`S19 bias=-0.315`, `S14 -0.203`, `S26 -0.256`, `S10 -0.160`, `S16 -0.218`) — bulk-order upward bursts systematically under-predicted!
-- **Promo-transition asymmetry**: `promo started (0 -> >0)` under-predicted (`bias = -0.0179`); `promo ended (>0 -> 0)` over-predicted (`bias = +0.0076`); heavy promo (`>=10`) under-predicted (`bias = -0.0104`).
-- **Calendar & store nuances**: Store 52 (opened `2017-04-20`, Manta) is under-predicted (`bias=-0.0325`); `S16 h=1 2016-08-16` post-payday had `bias=-0.0641`; the **only** holiday in `TEST` (`2017-08-16..31`) is `2017-08-24` local Ambato (`Fundacion de Ambato`, also in `S15`/`S16`).
-
-## Confirmed Wins (Keep & Build Upon)
-
-- **`v16` Champion (`LB 0.36717`, commit `968bc51`)**: Balanced 5-paradigm mix (`Chronos-3 28.2%`, `TimesFM-3.0 4.0%`, `Pure NN 54.3%`, `Pure GBDT 13.4%`) + nested active-pruned Meta-Ridge (`v13`, `alpha=2000`) + non-TSFM `SCHOOL` top6 + `sierra_cal(0.6)` + `eb_cap_ha_log1p` (`TEST_logm=3.59170`).
-- **Clean reusable `v17` asset**: `tsfm_chronos3_large_ctx512_v17` (`SeasO=0.38978` best TSFM seasonal; solo addition to `v16` improved `F4: 0.37409 -> 0.37394` and `S15: 0.39000 -> 0.38971` while keeping `S16=0.37432` and `C3_w=0.31`).
-- **True orthogonal paradigms win LB**: `TimesFM-3.0 (corr=0.9457)` and `TiRex (corr=0.9037, z_mse=0.165)` drove `v16`'s LB record; causal promo repair (`2017-08-16: 17.137 -> 9.017`) and `--no-lead1` remain mandatory.
+- **2015 Anchor Bias Proven Cross-Architecture**: Every 2015 pre-S15 origin on `TimesFM-3.0` (`893:-0.0362, 909:-0.0712, 925:-0.0395, 941:-0.0781`, mean `-0.0563`) carried severe negative bias — just like `Chronos-3` in `v17` — whereas post-quake 2016–2017 origins (`1243..1608`) balanced cleanly around `-0.01` (`+0.0307, +0.0284, -0.0150, +0.0351, -0.0161, -0.0607, -0.0611, +0.0116, -0.0330, -0.0172, -0.0101`).
+- **Hurdle Law Zero-Gating Fixes Residual `y=0` Inflation**: Multiplying positive residual shifts `r_hat > 0` by strictly causal `(1 - zr91)` dropped `res_cat_tfm3_v18` `z_mse` from `0.1954 -> 0.1914` (`zero_bias +0.2444 -> +0.2318`, `F4_bias +0.0211 -> +0.0173`, `TEST_logm 3.60538 -> 3.60276`) with zero tuned hyperparameters.
+- **Strict `< o` Dual Counterfactual Self-Tests**: Every `v18` feature/model script (`features_v18`, `build_tfm3_anchor_cache_v18`, `train_residual_tfm3_v18`, `train_promo_lgb_v18`) verified `max_abs_diff = 0.0` at both `F4` and interior training origin `o = 1576`, closing `v17`'s `o < par_cut` bug permanently.
+- **Balanced Paradigm Mix (`v18_champ`)**: Chronos-3 `27.4%` (`C3-base-1k 22.2% + C3-Large-512 5.2%`), TimesFM-3.0+CatBoost residual `15.1%`, Pure NN `47.8%`, Pure GBDT `9.6%`.
 
 ## Disproven Dead Ends & Landmines (Do NOT Repeat)
 
-- Uncentered residual models trained on 2015 anchor origins (`o=909..941`) or with `o < par_cut` borrowed features (`v17` LB regression).
-- Letting Amazon `Chronos-3` + residual clones exceed `36%` total weight (`v17` `46.5%` broke `TEST_logm` balance).
-- Replacing `v16` `SCHOOL` router with a model that loses on `F1..F4` (`nn_zinb_panel_v17` lost all 4 2017 folds).
-- Right-boundary `promo_lead1` cliff, uncentered `log_tx`, raw `time_idx`, early-stopping on outer val folds, manual Public LB scalar shifts, `series_id` in low-origin residual trees, `Chronos-2` LoRA (`v17_09`), scratch `PatchTST` (`v17_10`), `AxialPanelNetV16`.
+- **`v17` LB Regression (`0.36717 -> 0.36745`)**: Uncentered residuals trained on 2015 origins, `o < par_cut` borrowed features, `C3` > `36%`, `ZINB` `SCHOOL` router losing `F1..F4`.
+- **`v18_01` `tsfm_sundial_v18`** (`smoke_reject`): Univariate `thuml/sundial-base-128m` scored `F4_32f=0.45078, bias=-0.05732` (lacks promo/DOW covs; also requires bypassing `DynamicCache.seen_tokens` on `transformers 5.20.2`).
+- **`v18_02` `tsfm_timesfm3_2d_v18`** (`revert`): 2D peer-store grouping averaged store promos, diluting zero-day signals (`S15o=0.40199` great, but `z_mse=0.2014`, `TEST_logm=3.61957`).
+- **`v18_02b` `tsfm_timesfm25_uni_v18`** (`revert`): `corr32=0.9539, z_mse=0.1846, F4_bias=-0.0055`, rejected by single-model `TEST_logm=+0.0285` red flag (XReg failed due to missing `jax` and sparse binary leverage).
+- **`v18_03` `res_lgb_tfm3_v18`** (`revert`): Ungated residual had `z_mse=0.1957 > 0.1940` (`0.0017` over) before zero-gating was introduced (`F4_32f=0.37050, All6o=0.38466`).
+- **`v18_07` `school_bts_v18`** (`revert`): Explicit YoY BTS amplitude ratio features degraded `F4_SCH` (`LGB=0.5230, XGB=0.5352, Cat=0.5427` vs `v16=0.5010`, `F4 S45_bias=-1.007`). Keep `v13/school_spec_v13.npz`.
+- **Slow objectives**: `tweedie` 4-bucket LightGBM (`B1 it=507`, >2× slower than `log1p` `regression`); 8-bucket 263-col CPU LightGBM; standalone `CatBoost` GPU smoke (`gbdt_cat_promo_v18`) cancelled after `v18_champ` cleared all 9 gates.
 
-## Next High-Leverage Hypothesis Pool (`v18`)
+## Next High-Leverage Ideas (`v19`, Optional Post-LB)
 
-1. **Non-Amazon orthogonal TSFM (`corr_f4_32f < 0.95`)**: Moirai-2 / Sundial / Toto / store-grouped TimesFM-3.0.
-2. **Debiased post-2016 origin-centered residual model** (strict `< o` causality, drop 2015 origins, anchored on `TimesFM-3.0` or zero-centered over TSFM) capturing `GROCERY II` & promo spikes without shifting `F4`/`TEST` mean.
-3. **Promo-transition & medium-count (`0 < zr91 < 0.40`) specialist** explicitly fixing `promo started (-0.0179)` / `promo ended (+0.0076)` and `GROCERY II (-0.124)` / `Store 52 (-0.0325)`.
-4. **Per-store Sierra `SCHOOL` BTS amplitude specialist** targeting `S45/S47/S50` under-prediction while strictly improving `F1..F4` `F4_SCH < 0.50098`.
-5. **Backbone-capped (`C3 <= 35%`) `ensemble_v18.py`** validated end-to-end by hardened 9-gate `judge_gate.py --mode ensemble`.
+1. Apply `(1 - zr91)` Hurdle Law zero-gating to `res_lgb_tfm3_v18` (20-min rerun) to add a LightGBM residual twin alongside `res_cat_tfm3_zgate_v18`.
+2. Re-evaluate `tsfm_timesfm25_uni_v18` / `tsfm_timesfm3_2d_v18` with **zero-centered or SCHOOL-replaced** single-model drift check (their raw `TEST_logm=+0.028` came from zero-shot `SCHOOL` extrapolation, while `TimesFM-3.0` itself in `v16` has `+0.022`).
+3. Target `LINGERIE` (`0.6131`, #1 worst family) & `promo_started` asymmetry with a dedicated low-volume cross-store neural/quantile specialist.
