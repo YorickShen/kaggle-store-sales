@@ -57,6 +57,7 @@ V16_CHAMPION = {
     "zero_mse_share": 0.188653,
     "h9_16": 0.378325,
     "test_logm": 3.59170,
+    "test_logm_32f": 3.64774,
     "max_c3_weight": 0.36,
     "max_test_logm_drift": 0.0035,
     "worst3": {
@@ -116,8 +117,15 @@ def _inspect_manifest_and_sub(
     manifest_path: Path | None,
     sub_path: Path | None,
     test_arr: np.ndarray | None,
+    school_idx: int,
 ) -> dict[str, Any]:
-    info: dict[str, Any] = {"c3_weight": None, "test_logm": None, "test_logm_delta": None}
+    info: dict[str, Any] = {
+        "c3_weight": None,
+        "test_logm": None,
+        "test_logm_delta": None,
+        "test_logm_32f": None,
+        "test_logm_32f_delta": None,
+    }
     if manifest_path is not None and manifest_path.is_file():
         m = json.loads(manifest_path.read_text(encoding="utf-8"))
         models = m.get("models", [])
@@ -131,9 +139,15 @@ def _inspect_manifest_and_sub(
         info["test_logm"] = t_logm
         info["test_logm_delta"] = t_logm - V16_CHAMPION["test_logm"]
     elif test_arr is not None:
-        t_logm = float(np.clip(test_arr.astype(np.float64), 0.0, 18.0).mean())
+        t_clean = np.clip(test_arr.astype(np.float64), 0.0, 18.0)
+        t_logm = float(t_clean.mean())
+        mask32 = np.ones(N_FAMILIES, dtype=bool)
+        mask32[school_idx] = False
+        t_logm_32f = float(t_clean[:, :, mask32].mean())
         info["test_logm"] = t_logm
         info["test_logm_delta"] = t_logm - V16_CHAMPION["test_logm"]
+        info["test_logm_32f"] = t_logm_32f
+        info["test_logm_32f_delta"] = t_logm_32f - V16_CHAMPION["test_logm_32f"]
     return info
 
 
@@ -142,6 +156,7 @@ def _classify(
     corr: dict[str, float],
     extra: dict[str, Any],
     mode: str,
+    label: str = "",
 ) -> tuple[str, str]:
     f4_all = metrics["f4_all33"]
     f4_32 = metrics["f4_32f"]
@@ -196,11 +211,15 @@ def _classify(
         return "REJECT", " | ".join(failures)
 
     # Single-model diversity-first gating (blocks biased high-corr clones!)
+    # For pure zero-shot TSFMs (`tsfm_*`), evaluate TEST_logm drift on 32f because TSFMs are excluded from SCHOOL routing.
+    is_pure_tsfm = label.startswith("tsfm_")
+    eff_t_delta = extra.get("test_logm_32f_delta") if (is_pure_tsfm and extra.get("test_logm_32f_delta") is not None) else t_delta
     red_flags: list[str] = []
     if abs(f4_bias) > 0.032:
         red_flags.append(f"excessive F4_bias={f4_bias:+.4f}")
-    if t_delta is not None and abs(t_delta) > 0.025:
-        red_flags.append(f"extreme TEST_logm drift={t_delta:+.4f}")
+    if eff_t_delta is not None and abs(eff_t_delta) > 0.025:
+        tag = "32f " if is_pure_tsfm else ""
+        red_flags.append(f"extreme {tag}TEST_logm drift={eff_t_delta:+.4f}")
 
     reasons: list[str] = []
     # Path 1: Genuine low-correlation orthogonal paradigm vs 29-model v16 ensemble
@@ -297,8 +316,9 @@ def main() -> int:
         Path(args.manifest) if args.manifest else None,
         Path(args.sub) if args.sub else None,
         test_arr,
+        panel.school_idx,
     )
-    verdict, rationale = _classify(metrics, corr, extra, mode=args.mode)
+    verdict, rationale = _classify(metrics, corr, extra, mode=args.mode, label=label)
     digest = sha256_file(artifact_path)
 
     print("=== Hardened v18+ Gate Comparison vs v16 Champion (LB 0.36717) ===")
