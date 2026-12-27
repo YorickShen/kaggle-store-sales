@@ -19,6 +19,6 @@ Context pointers for autonomous ML engineering on `store-sales-time-series-forec
 ## Hard Rules
 
 1. **Immutable judge**: Treat `src/cv_v11.py` and `autoresearch/judge_gate.py` as read-only during search. Score every model and ensemble strictly via `evaluate_oof_v11`.
-2. **Non-destructive isolation**: Write new experiment artifacts to `data/processed/v17/` (never overwrite `v11..v16` `.npz` files).
+2. **Non-destructive isolation**: Write new experiment artifacts to `data/processed/v18/` (never overwrite `v11..v17` `.npz` files). True champion anchor is `v16` (`Public LB 0.36717`).
 3. **Zero leakage & zero external data**: Official 6 tables only (`data/raw/`). Run `leakage_scan.py --timeseries` plus counterfactual `t >= cutoff` zero-leakage tests on all new features; never early-stop on outer validation folds or tune scalars on Public LB.
 4. **Human confirmation for Kaggle uploads**: Require explicit approval before submitting to Kaggle.

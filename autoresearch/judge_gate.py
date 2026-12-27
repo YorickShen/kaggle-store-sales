@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Read-only judge & promotion gate wrapping src/cv_v11.py for Store Sales autoresearch.
+"""Read-only judge & hardened promotion gate wrapping src/cv_v11.py for Store Sales v18+.
 
-Works in both `store-sales` and `bupt_dl` Conda environments (pure NumPy/Pandas).
+Hardened after the v17 LB postmortem (LB 0.36717 -> 0.36745) with 5 anti-fake-gain gates:
+  1. Dual test-proximal fold non-regression (F4 and S16 must NOT degrade behind S15 gains)
+  2. Critical slice non-regression (F4_SCH and zero_mse_share must NOT degrade)
+  3. Backbone concentration cap (Amazon Chronos-3 + res_*_c3 total weight <= 0.36)
+  4. TEST distribution drift alarm vs v16 anchor (|TEST_logm - 3.59170| <= 0.0035)
+  5. Diversity-first single-model gating (blocks high-corr biased clones with poor F4/zero bias)
 
 Examples:
-  # Evaluate a new single-model .npz artifact and check residual diversity vs v16:
-  python autoresearch/judge_gate.py --npz data/processed/v17/my_model_v17.npz --scan-script src/train_my_model_v17.py
+  # Single candidate model gate:
+  python autoresearch/judge_gate.py --npz data/processed/v18/my_model_v18.npz --scan-script src/train_my_model_v18.py
 
-  # Evaluate a new ensemble OOF .npy against the v16 champion bar:
-  python autoresearch/judge_gate.py --oof-npy data/processed/v17/oof_ensemble_v17.npy --mode ensemble
-
-  # Also append result to autoresearch/results.tsv:
-  python autoresearch/judge_gate.py --npz data/processed/v17/my_model_v17.npz \
-      --log --exp-id v17_01 --parent v16_champ --family residual_gbdt --hypothesis "LGB on Chronos3 residual" --runtime 180
+  # Ensemble gate (checks F4/S16/SCHOOL/zero_mse + optional manifest backbone cap + submission drift):
+  python autoresearch/judge_gate.py --oof-npy data/processed/v18/oof_ensemble_v18.npy --mode ensemble \
+      --manifest reports/ensemble_summary_v18.json --sub submissions/sub_v18.csv
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -41,15 +44,21 @@ from src.cv_v11 import (  # noqa: E402
     sha256_file,
 )
 
-# Locked v16 champion metrics (from reports/ensemble_summary_v16.json)
+# Locked v16 champion anchor (Best CV + Best Public LB 0.36717)
 V16_CHAMPION = {
     "f4_all33": 0.371206,
     "f4_32f": 0.366411,
     "f4_school": 0.500984,
+    "fold_f4": 0.373915,
+    "s15_open": 0.390050,
+    "s16_open": 0.374328,
     "seasonal_open": 0.382241,
     "all6_open": 0.374790,
     "zero_mse_share": 0.188653,
     "h9_16": 0.378325,
+    "test_logm": 3.59170,
+    "max_c3_weight": 0.36,
+    "max_test_logm_drift": 0.0035,
     "worst3": {
         "LINGERIE": 0.612141,
         "GROCERY II": 0.568457,
@@ -103,48 +112,120 @@ def _residual_corr_vs_v16(oof: np.ndarray, y_log: np.ndarray, school_idx: int) -
     return {"corr_f4_all33": corr_all, "corr_f4_32f": corr_32}
 
 
-def _classify(metrics: dict[str, Any], corr: dict[str, float], mode: str) -> tuple[str, str]:
-    f4 = metrics["f4_all33"]
+def _inspect_manifest_and_sub(
+    manifest_path: Path | None,
+    sub_path: Path | None,
+    test_arr: np.ndarray | None,
+) -> dict[str, Any]:
+    info: dict[str, Any] = {"c3_weight": None, "test_logm": None, "test_logm_delta": None}
+    if manifest_path is not None and manifest_path.is_file():
+        m = json.loads(manifest_path.read_text(encoding="utf-8"))
+        models = m.get("models", [])
+        weights = m.get("global_weights", m.get("weights", []))
+        if isinstance(weights, list) and len(weights) == len(models) and models and isinstance(weights[0], (int, float)):
+            c3_w = sum(float(w) for nm, w in zip(models, weights) if ("chronos3" in nm) or ("_c3_" in nm))
+            info["c3_weight"] = c3_w
+    if sub_path is not None and sub_path.is_file():
+        df = pd.read_csv(sub_path, usecols=["sales"])
+        t_logm = float(np.log1p(np.clip(df["sales"].to_numpy(dtype=np.float64), 0.0, None)).mean())
+        info["test_logm"] = t_logm
+        info["test_logm_delta"] = t_logm - V16_CHAMPION["test_logm"]
+    elif test_arr is not None:
+        t_logm = float(np.clip(test_arr.astype(np.float64), 0.0, 18.0).mean())
+        info["test_logm"] = t_logm
+        info["test_logm_delta"] = t_logm - V16_CHAMPION["test_logm"]
+    return info
+
+
+def _classify(
+    metrics: dict[str, Any],
+    corr: dict[str, float],
+    extra: dict[str, Any],
+    mode: str,
+) -> tuple[str, str]:
+    f4_all = metrics["f4_all33"]
     f4_32 = metrics["f4_32f"]
+    f4_sch = metrics["f4_school"]
+    fold_f4 = metrics["folds_open"]["F4"]
+    s16 = metrics["s16_open"]
     seas = metrics["seasonal_open"]
     all6 = metrics["all6_open"]
     z_share = metrics["zero_mse_share"]
+    f4_bias = metrics["folds_bias"]["F4"]
     fam = metrics["family_rmsle"]
     corr_32 = corr.get("corr_f4_32f", float("nan"))
+    c3_w = extra.get("c3_weight")
+    t_delta = extra.get("test_logm_delta")
 
     # Anomaly circuit breaker against target/future leakage
-    if f4 < 0.340 or f4_32 < 0.335:
-        return "ALARM_CHECK_LEAKAGE", f"Implausible RMSLE jump (F4_all33={f4:.5f}); audit for leakage!"
+    if f4_all < 0.340 or f4_32 < 0.335:
+        return "ALARM_CHECK_LEAKAGE", f"Implausible RMSLE jump (F4_all33={f4_all:.5f}); audit for leakage!"
 
     if mode == "ensemble":
-        beats_f4 = f4 < V16_CHAMPION["f4_all33"] - 1e-6
-        beats_all6 = all6 < V16_CHAMPION["all6_open"] - 1e-6
-        seas_ok = seas <= V16_CHAMPION["seasonal_open"] + 0.00010
-        if beats_f4 and beats_all6 and seas_ok:
+        failures: list[str] = []
+        if not (f4_all < V16_CHAMPION["f4_all33"] - 1e-6):
+            failures.append(f"F4_all33={f4_all:.5f} !< {V16_CHAMPION['f4_all33']:.5f}")
+        if not (all6 < V16_CHAMPION["all6_open"] - 1e-6):
+            failures.append(f"All6o={all6:.5f} !< {V16_CHAMPION['all6_open']:.5f}")
+        if not (seas <= V16_CHAMPION["seasonal_open"] + 0.00010):
+            failures.append(f"SeasO={seas:.5f} > {V16_CHAMPION['seasonal_open'] + 0.00010:.5f}")
+        # Proximal-fold non-regression gates (F4 & S16!)
+        if not (fold_f4 <= V16_CHAMPION["fold_f4"] + 0.00005):
+            failures.append(f"PROXIMAL F4 regressed ({fold_f4:.5f} > {V16_CHAMPION['fold_f4']:.5f}+5e-5)")
+        if not (s16 <= V16_CHAMPION["s16_open"] + 0.00005):
+            failures.append(f"PROXIMAL S16 regressed ({s16:.5f} > {V16_CHAMPION['s16_open']:.5f}+5e-5)")
+        # Critical slice non-regression gates (SCHOOL & zero_mse_share!)
+        if not (f4_sch <= V16_CHAMPION["f4_school"] + 0.00050):
+            failures.append(f"F4_SCH regressed ({f4_sch:.5f} > {V16_CHAMPION['f4_school'] + 0.00050:.5f})")
+        if not (z_share <= V16_CHAMPION["zero_mse_share"] + 0.0010):
+            failures.append(f"zero_mse_share regressed ({z_share:.4f} > {V16_CHAMPION['zero_mse_share'] + 0.0010:.4f})")
+        # Backbone concentration cap
+        if c3_w is not None and c3_w > V16_CHAMPION["max_c3_weight"]:
+            failures.append(f"Chronos-3 family over-concentrated (weight={c3_w:.3f} > {V16_CHAMPION['max_c3_weight']:.2f})")
+        # TEST mean drift guard
+        if t_delta is not None and abs(t_delta) > V16_CHAMPION["max_test_logm_drift"]:
+            failures.append(f"TEST_logm drifted by {t_delta:+.5f} (|delta| > {V16_CHAMPION['max_test_logm_drift']:.4f})")
+
+        if not failures:
             return (
                 "PROMOTE_CHAMPION",
-                f"Beats v16 (dF4={f4 - V16_CHAMPION['f4_all33']:+.5f}, dAll6={all6 - V16_CHAMPION['all6_open']:+.5f}, dSeas={seas - V16_CHAMPION['seasonal_open']:+.5f})",
+                f"Cleared ALL 9 v18 gates (dF4_all={f4_all - V16_CHAMPION['f4_all33']:+.5f}, "
+                f"dF4_fold={fold_f4 - V16_CHAMPION['fold_f4']:+.5f}, dS16={s16 - V16_CHAMPION['s16_open']:+.5f}, "
+                f"dAll6={all6 - V16_CHAMPION['all6_open']:+.5f}, z_mse={z_share:.4f})",
             )
-        return (
-            "REJECT",
-            f"Did not clear all ensemble gates (dF4={f4 - V16_CHAMPION['f4_all33']:+.5f}, dAll6={all6 - V16_CHAMPION['all6_open']:+.5f}, dSeas={seas - V16_CHAMPION['seasonal_open']:+.5f})",
-        )
+        return "REJECT", " | ".join(failures)
 
-    # Single-model diversity & strength gates
+    # Single-model diversity-first gating (blocks biased high-corr clones!)
+    red_flags: list[str] = []
+    if abs(f4_bias) > 0.032:
+        red_flags.append(f"excessive F4_bias={f4_bias:+.4f}")
+    if t_delta is not None and abs(t_delta) > 0.025:
+        red_flags.append(f"extreme TEST_logm drift={t_delta:+.4f}")
+
     reasons: list[str] = []
-    if f4_32 <= 0.3780:
-        reasons.append(f"strong standalone F4_32f={f4_32:.5f}<=0.3780")
-    if np.isfinite(corr_32) and corr_32 < 0.955 and f4_32 <= 0.3880:
-        reasons.append(f"orthogonal diversity corr_32f={corr_32:.4f}<0.955 & F4_32f={f4_32:.5f}<=0.3880")
+    # Path 1: Genuine low-correlation orthogonal paradigm vs 29-model v16 ensemble
+    if np.isfinite(corr_32) and corr_32 < 0.975 and f4_32 <= 0.3880 and not red_flags:
+        reasons.append(f"true orthogonal diversity corr_32f={corr_32:.4f}<0.975 & F4_32f={f4_32:.5f}<=0.3880")
+    # Path 2: Strong standalone AND proximal-clean (not biased on F4/zero)
+    if f4_32 <= 0.3760 and z_share <= 0.1940 and not red_flags:
+        reasons.append(f"clean standalone F4_32f={f4_32:.5f}<=0.3760, F4_bias={f4_bias:+.4f}, z_mse={z_share:.4f}")
+    # Path 3: Strong zero-inflation specialist
     if z_share < 0.180 and f4_32 <= 0.3920:
-        reasons.append(f"low zero_mse_share={z_share:.4f}<0.180")
+        reasons.append(f"zero-MSE specialist z_mse={z_share:.4f}<0.180")
+    # Path 4: Beats v16 decisively on Top-3 worst families without blowing up bias
     for w_fam, bar in V16_CHAMPION["worst3"].items():
-        if fam.get(w_fam, 9.9) < bar - 0.003:
-            reasons.append(f"beats v16 on {w_fam} ({fam[w_fam]:.4f} < {bar:.4f})")
+        if fam.get(w_fam, 9.9) < bar - 0.004 and not red_flags:
+            reasons.append(f"specialist beats v16 on {w_fam} ({fam[w_fam]:.4f} < {bar:.4f})")
 
     if reasons:
-        return "PROMOTE_DIVERSE_MEMBER", "; ".join(reasons)
-    return "REJECT", f"F4_32f={f4_32:.5f}, corr_32f={corr_32:.4f}, zero_mse_share={z_share:.4f} did not clear member gates"
+        flag_note = f" [WARN: {', '.join(red_flags)}]" if red_flags else ""
+        return "PROMOTE_DIVERSE_MEMBER", "; ".join(reasons) + flag_note
+    return (
+        "REJECT",
+        f"Blocked (F4_32f={f4_32:.5f}, F4={fold_f4:.5f}, corr32={corr_32:.4f}, z_mse={z_share:.4f}, F4_bias={f4_bias:+.4f}"
+        + (f", flags={'; '.join(red_flags)}" if red_flags else "")
+        + ")",
+    )
 
 
 def _run_static_scan(script_path: Path) -> int:
@@ -166,11 +247,13 @@ def _run_static_scan(script_path: Path) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Store Sales immutable judge & promotion gate")
+    parser = argparse.ArgumentParser(description="Store Sales hardened v18+ immutable judge & promotion gate")
     src_group = parser.add_mutually_exclusive_group(required=True)
     src_group.add_argument("--npz", help="Path to model .npz (saved via save_model_preds)")
     src_group.add_argument("--oof-npy", help="Path to ensemble OOF .npy (6, 16, 54, 33)")
     parser.add_argument("--mode", choices=["model", "ensemble"], default="model")
+    parser.add_argument("--manifest", help="Optional ensemble summary JSON to audit backbone concentration")
+    parser.add_argument("--sub", help="Optional submission CSV to audit TEST_logm drift vs v16")
     parser.add_argument("--label", default="")
     parser.add_argument("--scan-script", help="Optional producing Python script to static-scan for leakage")
     parser.add_argument("--json-out", help="Optional path to dump evaluation JSON")
@@ -210,22 +293,36 @@ def main() -> int:
     metrics = evaluate_oof_v11(oof, panel, label=label, verbose=True)
     y_log, _, _ = get_fold_ground_truth(panel)
     corr = _residual_corr_vs_v16(oof, y_log, panel.school_idx)
-    verdict, rationale = _classify(metrics, corr, mode=args.mode)
+    extra = _inspect_manifest_and_sub(
+        Path(args.manifest) if args.manifest else None,
+        Path(args.sub) if args.sub else None,
+        test_arr,
+    )
+    verdict, rationale = _classify(metrics, corr, extra, mode=args.mode)
     digest = sha256_file(artifact_path)
 
-    print("=== Gate Comparison vs v16 Champion ===")
+    print("=== Hardened v18+ Gate Comparison vs v16 Champion (LB 0.36717) ===")
     print(f"Artifact  : {artifact_path} (sha256={digest[:16]}...)")
     print(
-        f"Delta v16 : dF4={metrics['f4_all33'] - V16_CHAMPION['f4_all33']:+.5f} | "
+        f"Aggregate : dF4_all={metrics['f4_all33'] - V16_CHAMPION['f4_all33']:+.5f} | "
         f"d32f={metrics['f4_32f'] - V16_CHAMPION['f4_32f']:+.5f} | "
         f"dSeas={metrics['seasonal_open'] - V16_CHAMPION['seasonal_open']:+.5f} | "
-        f"dAll6={metrics['all6_open'] - V16_CHAMPION['all6_open']:+.5f} | "
-        f"dH9_16={metrics['h9_16'] - V16_CHAMPION['h9_16']:+.5f}"
+        f"dAll6={metrics['all6_open'] - V16_CHAMPION['all6_open']:+.5f}"
     )
     print(
-        f"Diversity : corr_f4_all33={corr['corr_f4_all33']:.4f} | "
-        f"corr_f4_32f={corr['corr_f4_32f']:.4f} | "
-        f"zero_mse_share={metrics['zero_mse_share']:.4f} (v16={V16_CHAMPION['zero_mse_share']:.4f})"
+        f"Proximal  : F4={metrics['folds_open']['F4']:.5f} (d={metrics['folds_open']['F4'] - V16_CHAMPION['fold_f4']:+.5f}, bias={metrics['folds_bias']['F4']:+.4f}) | "
+        f"S16={metrics['s16_open']:.5f} (d={metrics['s16_open'] - V16_CHAMPION['s16_open']:+.5f}) | "
+        f"SCH={metrics['f4_school']:.5f} (d={metrics['f4_school'] - V16_CHAMPION['f4_school']:+.5f})"
+    )
+    t_str = (
+        f"TEST_logm={extra['test_logm']:.5f} (d={extra['test_logm_delta']:+.5f})"
+        if extra["test_logm"] is not None
+        else "TEST_logm=n/a"
+    )
+    c3_str = f"C3_w={extra['c3_weight']:.3f}" if extra["c3_weight"] is not None else "C3_w=n/a"
+    print(
+        f"Diversity : corr32={corr['corr_f4_32f']:.4f} | z_mse={metrics['zero_mse_share']:.4f} (v16={V16_CHAMPION['zero_mse_share']:.4f}) | "
+        f"{c3_str} | {t_str}"
     )
     print(f"VERDICT   : {verdict} — {rationale}")
 
@@ -236,6 +333,7 @@ def main() -> int:
         "verdict": verdict,
         "rationale": rationale,
         "corr_vs_v16": corr,
+        "extra_audit": extra,
         "metrics": metrics,
     }
     if args.json_out:
@@ -245,11 +343,15 @@ def main() -> int:
 
     if args.log:
         ledger_cli = SKILL_SCRIPTS_DIR / "ledger.py"
-        status = "keep" if verdict in {"PROMOTE_CHAMPION", "PROMOTE_DIVERSE_MEMBER"} else ("bug" if verdict == "ALARM_CHECK_LEAKAGE" else "revert")
+        status = (
+            "keep"
+            if verdict in {"PROMOTE_CHAMPION", "PROMOTE_DIVERSE_MEMBER"}
+            else ("bug" if verdict == "ALARM_CHECK_LEAKAGE" else "revert")
+        )
         notes = (
-            f"verdict={verdict} F4_32f={metrics['f4_32f']:.5f} "
-            f"SeasO={metrics['seasonal_open']:.5f} corr32={corr['corr_f4_32f']:.4f} "
-            f"z_mse={metrics['zero_mse_share']:.4f}"
+            f"verdict={verdict} F4_32f={metrics['f4_32f']:.5f} F4={metrics['folds_open']['F4']:.5f} "
+            f"S16={metrics['s16_open']:.5f} SCH={metrics['f4_school']:.5f} "
+            f"corr32={corr['corr_f4_32f']:.4f} z_mse={metrics['zero_mse_share']:.4f}"
         )
         subprocess.run(
             [

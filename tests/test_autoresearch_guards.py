@@ -106,3 +106,37 @@ def test_ledger_cli_and_stagnation_alert(tmp_path: Path) -> None:
     )
     assert "Champion : base" in proc.stdout
     assert "Stagnation detected" in proc.stdout
+
+
+def test_hardened_judge_gate_rejects_v17_regression() -> None:
+    """Ensure the v18 hardened gate catches all v17 CV-to-LB failure modes."""
+    v17_oof = PROJECT_ROOT / "data" / "processed" / "v17" / "oof_ensemble_v17.npy"
+    v17_manifest = PROJECT_ROOT / "reports" / "ensemble_summary_v17.json"
+    v17_sub = PROJECT_ROOT / "submissions" / "sub_v17.csv"
+    if not (v17_oof.exists() and v17_manifest.exists() and v17_sub.exists()):
+        return
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(PROJECT_ROOT / "autoresearch" / "judge_gate.py"),
+            "--oof-npy",
+            str(v17_oof),
+            "--mode",
+            "ensemble",
+            "--manifest",
+            str(v17_manifest),
+            "--sub",
+            str(v17_sub),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1
+    assert "VERDICT   : REJECT" in proc.stdout
+    assert "PROXIMAL F4 regressed" in proc.stdout
+    assert "PROXIMAL S16 regressed" in proc.stdout
+    assert "F4_SCH regressed" in proc.stdout
+    assert "zero_mse_share regressed" in proc.stdout
+    assert "Chronos-3 family over-concentrated" in proc.stdout
+    assert "TEST_logm drifted" in proc.stdout
+

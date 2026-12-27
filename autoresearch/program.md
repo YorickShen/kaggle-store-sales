@@ -1,51 +1,57 @@
-# Store Sales Autoresearch Program (`v17+`)
+# Store Sales Autoresearch Program (`v18` — Post-`v17` Hardened Breakthrough Charter)
 
-## 1. Objective & Champion Anchor (`v16`, commit `968bc51`)
+## 1. True Champion Anchor (`v16`, commit `968bc51` — Public LB `0.36717`)
 
-Beat `v16` strictly out-of-fold across the locked 6-fold leak-free CV without external data or LB-tuned offsets, closing the gap toward Top 200 (`0.36217`, current gap `-0.00500`).
+`v17` lowered aggregate 6-fold CV (`0.37121 -> 0.37080`) but **degraded Public LB (`0.36717 -> 0.36745`, `+0.00028`)** because its gains came from 2015 `S15` bias correction while regressing on **`F4` (`+0.00048`)**, **`S16` (`+0.00012`)**, **`F4_SCH` (`+0.00300`)**, and **`zero_mse_share` (`0.1887 -> 0.1929`)**, while pushing Amazon `Chronos-3` weight to **`46.5%`** and shifting `TEST_logm` upward by **`+0.00521`**.
 
-| Metric | `v16` Champion | Role |
+All `v18` work starts cleanly from **`v16`** (non-destructive isolation in `data/processed/v18/`), selectively retaining only clean `v17` assets that pass `v18` proximal & diversity gates (such as `tsfm_chronos3_large_ctx512_v17`, which improved `F4` and `S15` without hurting `S16` or `TEST_logm`).
+
+| Metric | `v16` Champion Anchor | Hard `v18` Ensemble Promotion Bar |
 | :--- | :---: | :--- |
-| `F4_all33` | `0.37121` | Primary recent 4-fold RMSLE (all 33 families) |
-| `F4_32f` | `0.36641` | Primary 32-family RMSLE (excluding `SCHOOL`) |
-| `F4_SCH` | `0.50098` | Isolated `SCHOOL AND OFFICE SUPPLIES` RMSLE |
-| `SeasO` | `0.38224` | Seasonal pseudo-test (`S15=0.39005`, `S16=0.37433`) |
-| `All6o` | `0.37479` | Combined 6-fold warm-open RMSLE |
-| `H 9-16` | `0.37832` | Long-horizon error slice |
-| `Public LB` | `0.36717` (#356) | Reference only — never optimize directly |
+| `F4_all33` | `0.37121` | **Strict `< 0.37121`** |
+| `All6o` | `0.37479` | **Strict `< 0.37479`** |
+| `SeasO` | `0.38224` | `<= 0.38234` |
+| **Proximal `F4` (2017-07-31..08-15)** | `0.37391` | **Hard `<= 0.37396` (no regression!)** |
+| **Proximal `S16` (2016-08-16..31)** | `0.37433` | **Hard `<= 0.37438` (no regression!)** |
+| **`F4_SCH`** | `0.50098` | **Hard `<= 0.50148` (protect 2017 `SCHOOL`!)** |
+| **`zero_mse_share`** | `0.18865` | **Hard `<= 0.18965`** |
+| **Chronos-3 Family Weight Cap** | `28.2%` | **Hard `<= 36.0%` (`chronos3` + `_c3_`)** |
+| **`TEST_logm` Balance** | `3.59170` | **Hard `|delta| <= 0.0035`** |
 
-## 2. Immutable Judge & Gate Commands
+## 2. Immutable Judge & Hardened Gate Commands
 
-Canonical artifact layout: `log1p(sales)` `.npz` saved via `src.cv_v11.save_model_preds` with `oof: float32 (6, 16, 54, 33)` and `test: float32 (16, 54, 33)`.
+Canonical artifact layout: `log1p(sales)` `.npz` saved via `src.cv_v11.save_model_preds` (`oof: (6,16,54,33)`, `test: (16,54,33)`).
 
 1. **Static leakage scan** (mandatory before training):
    ```powershell
    D:\miniconda3\envs\store-sales\python.exe D:\skill\kaggle-autoresearch\scripts\leakage_scan.py src\<new_script>.py --timeseries
    ```
-2. **Judge & diversity gate** (after training):
+2. **Hardened single-model gate**:
    ```powershell
-   D:\miniconda3\envs\store-sales\python.exe autoresearch\judge_gate.py --npz data\processed\v17\<model>.npz --scan-script src\<new_script>.py
+   D:\miniconda3\envs\store-sales\python.exe autoresearch\judge_gate.py --npz data\processed\v18\<model>.npz --scan-script src\<new_script>.py --log --exp-id v18_XX --parent v16_champ --family <fam> --hypothesis "<hyp>"
    ```
-3. **Ledger check**:
+3. **Hardened ensemble gate** (checks all 9 rules including `F4`/`S16`/`SCH`/`z_mse`/Chronos-3 cap/`TEST_logm` drift):
    ```powershell
-   D:\miniconda3\envs\store-sales\python.exe D:\skill\kaggle-autoresearch\scripts\ledger.py summary autoresearch\results.tsv --direction min
+   D:\miniconda3\envs\store-sales\python.exe autoresearch\judge_gate.py --oof-npy data\processed\v18\oof_ensemble_v18.npy --mode ensemble --manifest reports\ensemble_summary_v18.json --sub submissions\sub_v18.csv
    ```
 
-## 3. Compute & Promotion Discipline (RTX 4060 8 GB)
+## 3. Compute & Search Discipline (RTX 4060 8 GB)
 
-- **Smoke Gate (F4 only, max 10 min)**: Run Fold `F4` first. Promote to full 6-fold (`F1..F4 + S15 + S16 + TEST`) only if:
-  - General single model: `F4_32f <= 0.3780`, **OR**
-  - High-diversity specialist (`corr_vs_v16 < 0.955`): `F4_32f <= 0.3880`, **OR**
-  - Targeted slice specialist: beats `v16` on `zero_mse_share (< 0.180)` or Top-3 worst families (`LINGERIE`, `GROCERY II`, `CELEBRATION`).
-- **Ensemble Promotion Gate (`v17` beats `v16`)**: Strictly nested LOFO must improve **`F4_all33 < 0.37121` AND `All6o < 0.37479`**, with **`SeasO <= 0.38234`** (no seasonal regression).
-- **Hardware hygiene**: Keep batch sizes within 8 GB VRAM, use AMP (`bf16`/`fp16`), checkpoint per fold (`_ckpt_*.npy`), and never leave GPU memory fragmented between folds.
+- **No more high-correlation clones**: Do NOT build another model over `feats_v13/v14` or `Chronos-3` that lands at `corr_f4_32f >= 0.975` vs `v16` ensemble unless it is cleanly unbiased. Single models must earn entry via **true orthogonality (`corr_f4_32f < 0.975` vs `v16` ensemble)**, **clean proximal accuracy (`F4_32f <= 0.3760`, `|F4_bias| <= 0.032`, `z_mse <= 0.194`)**, or **decisive Worst-3 / zero-MSE specialist gain**.
+- **Strict sub-origin causality**: Any multi-origin training (`o < fs.cutoff`) MUST compute target encodings, rolling stats, and auxiliary features strictly `< o`, never borrowed from `par_cut > o` or `fs.cutoff`.
+- **Single-GPU exclusivity**: Run one `bupt_dl` CUDA job at a time (AMP `bf16`, per-fold checkpoints, `empty_cache()`). Keep `src/cv_v11.py`, `autoresearch/judge_gate.py`, and `data/processed/v11..v17/` untouched.
 
-## 4. `v17` High-Leverage Research Backlog (Prioritized by `v16` Error Diagnostics)
+## 4. `v18` Autopsy-Driven Research Backlog (Targeting Verified `v16` Error Goldmines)
 
-`v16` error concentration: Worst families are `LINGERIE (0.6121)`, `GROCERY II (0.5685)`, `CELEBRATION (0.5289)`, `HARDWARE (0.5225)`, `SCHOOL (0.5010)`, `AUTOMOTIVE (0.4924)`, `MAGAZINES (0.4862)`, `PLAYERS AND ELECTRONICS (0.4668)`. Zero rows represent `14.5%` of data but `18.87%` of total MSE (`zero_bias = +0.2267`, `pos_bias = -0.0407`). Zero-shot TSFMs already hold `32.29%` ensemble weight (`Chronos-3 ctx=1k` #1 at `28.25%`).
+Autopsy of `v16` (`F1..F4`, `N=114,048`) pinpointed where reducible MSE actually lives:
+- **Medium-count occasional-zero band (`0 < zr91 < 0.40`, only `21.7%` of rows) = `51.4%` of ALL MSE** (`0.10 <= zr91 < 0.40` has systematic under-prediction `bias = -0.0193`), whereas structural zeros (`zr91 == 1.0`) are already `0.1%` MSE!
+- **Top 7 families = `43.5%` of ALL MSE**: `LINGERIE (8.2%)`, `GROCERY II (7.1%, pos_bias=-0.124!)`, `CELEBRATION (6.2%)`, `HARDWARE (6.0%)`, `SCHOOL (5.5%, S45/S47/S50 BTS under-predicted!)`, `AUTOMOTIVE (5.3%)`, `MAGAZINES (5.2%)`.
+- **Promo-transition asymmetry**: `promo started (0 -> >0)` is systematically under-predicted (**`bias = -0.0179`**); `promo ended (>0 -> 0)` is systematically over-predicted (**`bias = +0.0076`**); heavy promos (`>=10`) are under-predicted (**`bias = -0.0104`**).
+- **Store 52 cold-start ramp-up (`opened 2017-04-20`, `bias = -0.0325`)** & **post-payday Aug 16 surge (`S16 h=1 bias = -0.0641`)** & **sole TEST holiday `2017-08-24` (Ambato local)**.
 
-1. **H1 — Residual Hybrid Learning over TSFM Anchor (`y_log - y_hat_chronos3_ctx1k`)**: Train leak-free GBDT (`LightGBM`/`XGBoost`/`CatBoost`) or `TabM` to predict residuals on top of `tsfm_chronos3_base_ctx1k_v16` using origin-exact `v14` promo/payday/holiday/stage1-tx features. Captures TSFM's 2.8-year macro seasonality + tree precision on sharp holiday/promo spikes.
-2. **H2 — Leak-Free Domain Fine-Tuning (LoRA) of Chronos-2/3 on Pre-Cutoff Folds**: Strictly train per-fold on `t < cutoff` with known-future covariates (`onpromotion`, payday, holiday flags, no `p_lead1` cliff) — tests whether fine-tuning beats zero-shot `F4_32f = 0.37235`.
-3. **H3 — Orthogonal TSFM / Deep Architecture Expansion**: Evaluate Moirai-2 / Sundial / PatchTST / iTransformer or RealMLP with exact count/hurdle heads to add sub-`0.94` residual-correlation members.
-4. **H4 — Intermittent & Low-Count Specialist (`zero_mse_share` & Worst-8 Families)**: Dedicated zero-inflated / hurdle / Tweedie-log / discrete-count specialist targeting the 8 worst families and reducing `zero_bias (+0.2267)` without hurting `pos_bias`.
-5. **H5 — Nested Non-Linear / Horizon-Cluster Meta-Stacking & Exact RMSLE Post-Processing**: Test nested active-pruned Ridge vs. ElasticNet / GBDT-shallow meta-learner across horizon bands (`h1-3`, `h4-8`, `h9-16`) + CV-gated low-value zero-shrinkage calibration.
+### Prioritized `v18` Hypotheses
+1. **H1 — Truly Orthogonal Non-Amazon Pretrained TSFM (`corr_f4_32f < 0.95`)**: Add cross-institution TSFM(s) not built on Amazon Chronos — e.g. **Moirai-2 / Sundial / Toto / TimesFM-3.0 extended context or dual-axis store-grouped** — targeting `corr < 0.945` and `H 9-16` reduction (replicating why `TimesFM-3.0` won LB in `v16`).
+2. **H2 — Debiased, Post-2016 Origin-Centered Residual Learning (Fixing `v17`'s Fatal Flaw)**: Retrain residual models ONLY on post-quake 2016–2017 origins (DROP toxic 2015 `o=909..941` origins with `+0.04..+0.10` bias!), enforce strict `< o` feature causality, **zero-center per-origin residuals (`r - mean_o(r)`)** so zero global shift can leak into `F4`/`TEST`, and anchor on **`TimesFM-3.0` or blended TSFM** instead of stacking more weight onto `Chronos-3` alone!
+3. **H3 — Promo-Transition & Medium-Count (`0 < zr91 < 0.40`) / `GROCERY II`+`LINGERIE` Specialist**: Engineer explicit causal promo-transition features (`promo_started`, `promo_ended`, `delta_log_promo`, `promo_streak_len`, `store_family_promo_elasticity`) + bursty/right-skewed `GROCERY II` bulk-order regime & Store 52 short-horizon ramp features; train an orthogonal model (e.g. Tweedie / Poisson / Quantile-Huber GBDT or RealMLP/CatBoost) targeting `bias=-0.0179` promo starts and `GROCERY II (-0.124)` under-prediction.
+4. **H4 — Per-Store Sierra `SCHOOL` BTS Amplitude Model (Fixing `S45`/`S47`/`S50` `-0.54` Under-Prediction)**: Model `SCHOOL AND OFFICE SUPPLIES` specifically with store-level historical BTS ramp-up ratios (strictly pre-cutoff 2014–2016 aligned to `days_to_sierra_start`) without hurting `F1..F4`; enforce `F4_SCH <= 0.50098` before replacing `v16`'s `SCHOOL` router.
+5. **H5 — Backbone-Capped (`C3 <= 35%`) + Proximal-Protected `src/ensemble_v18.py`**: Optimize Simplex with explicit linear cap `sum(w_chronos3_family) <= 0.35`, require `SCHOOL` selector to improve `F1..F4` (not just `S15`), audit `TEST_logm` vs `3.59170`, and validate all 9 gates in `judge_gate.py --mode ensemble`.

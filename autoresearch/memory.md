@@ -1,57 +1,46 @@
 # Store Sales Tier-3 Cognitive Cache (`memory.md`)
 
-Distilled from `v0.1`–`v16` history (`README.md` & `reports/ensemble_summary_v16.json`). Update every 5 iterations; never paste raw logs here.
+Distilled from `v0.1`–`v17` history + `v16` deep error-slice autopsy (`2026-12-27`). True champion anchor is **`v16` (Public LB `0.36717`)**. Update every 5 iterations; never paste raw logs here.
+
+## `v17` Public LB Postmortem (`0.36717 -> 0.36745`, `+0.00028` REGRESSION — DO NOT REPEAT!)
+
+`v17` beat `v16` on aggregate 6-fold CV (`F4_all33: 0.37121 -> 0.37080`, `All6o: 0.37479 -> 0.37423`) yet **regressed on Kaggle Public LB (`0.36745`)** due to 4 proven root causes:
+1. **Toxic 2015 Anchor Bias in `res_*_c3_v17`**: The 3 historical 2015 origins (`o=909:+0.085`, `o=925:+0.038`, `o=941:+0.096`) had massive Chronos-3 under-prediction. Training `res_tabm_c3_v17` (`23.2% #1`) and `res_xgb_c3_v17` (`6.4%`) over those origins boosted `S15` (`-0.00180`) while teaching a **systematic upward shift** onto `F4` (predicted `+0.033` when true residual was `-0.007`, `F4_bias=+0.040`) and `TEST` (`res_xgb TEST_logm=3.6169`, `res_tabm=3.6057`).
+2. **Sub-origin feature lookahead (`o < par_cut`)**: `train_residual_gbdt_v17.py` and `train_residual_tabm_v17.py` reused `feats_<par>` (fitted at `par_cut > o`) and `fs.cutoff` `te_mean` for historical origins `o`, escaping the outer `t >= fs.cutoff` self-test.
+3. **Amazon Chronos-3 Over-Concentration (`28.2% -> 46.5%`) & `TEST_logm` Drift (`+0.00521`)**: Putting `46.5%` total weight on Chronos-3 + its residual clones squeezed Pure GBDT (`13.4% -> 6.1%`) and Pure NN (`54.3% -> 42.5%`), breaking `v16`'s cross-paradigm bias cancellation (`3.59170 -> 3.59691`, peaking `+0.0086` in late August).
+4. **Proximal Folds, `SCHOOL`, and `zero_mse_share` ALL Regressed**: `F4` degraded `+0.00048` (`0.37391 -> 0.37439`), `S16` degraded `+0.00012` (`0.37433 -> 0.37445`), `F4_SCH` degraded `+0.00300` (`0.50098 -> 0.50398`, `ZINB` lost all 4 2017 folds `F1..F4` and pulled `SCH7` down `-8.7`), and `zero_mse_share` worsened `0.1887 -> 0.1929` (residual models pushed `y=0` predictions upward).
+5. **Lack of True Orthogonality**: All 8 promoted `v17` models had `corr_f4_32f = 0.978..0.986` (reusing `feats_v13/v14` or `Chronos-3`).
+
+## `v16` Deep Error-Slice Autopsy (Where Reducible MSE Actually Lives!)
+
+- **Myth debunked — structural zeros are already solved**: `nz_ever==0` (`0.0%` MSE) and `zr91==1.0` (`0.1%` MSE) have almost zero remaining error.
+- **51.4% of ALL MSE is in medium-count occasional-zero series (`0 < zr91 < 0.40`, only `21.7%` of rows!)**:
+  - `0.10 <= zr91 < 0.40` (`7.9%` rows → `19.4%` MSE, `RMSLE=0.5819`, systematic under-prediction `bias=-0.0193`).
+  - `0 < zr91 < 0.10` (`13.8%` rows → `32.0%` MSE, `RMSLE=0.5645`).
+- **7 Families = 43.5% of ALL MSE**: `LINGERIE (8.2%, RMSLE=0.612)`, `GROCERY II (7.1%, pos_bias=-0.124!)`, `CELEBRATION (6.2%)`, `HARDWARE (6.0%, pos_bias=-0.311)`, `SCHOOL (5.5%, pos_bias=-0.274)`, `AUTOMOTIVE (5.3%)`, `MAGAZINES (5.2%)`.
+- **Top Worst `store × family` pairs**:
+  - `S45 × SCHOOL` (**#1 worst series: `RMSLE=1.273, bias=-0.539, y=176 vs p=116`**), `S47 × SCHOOL` (`y=134 vs p=40`), `S50 × SCHOOL` (`y=99 vs p=32`) — Sierra BTS ramp-up is heavily under-predicted on top stores!
+  - **6 of top 13 worst pairs are `GROCERY II`** (`S19 bias=-0.315`, `S14 -0.203`, `S26 -0.256`, `S10 -0.160`, `S16 -0.218`) — bulk-order upward bursts systematically under-predicted!
+- **Promo-transition asymmetry**: `promo started (0 -> >0)` under-predicted (`bias = -0.0179`); `promo ended (>0 -> 0)` over-predicted (`bias = +0.0076`); heavy promo (`>=10`) under-predicted (`bias = -0.0104`).
+- **Calendar & store nuances**: Store 52 (opened `2017-04-20`, Manta) is under-predicted (`bias=-0.0325`); `S16 h=1 2016-08-16` post-payday had `bias=-0.0641`; the **only** holiday in `TEST` (`2017-08-16..31`) is `2017-08-24` local Ambato (`Fundacion de Ambato`, also in `S15`/`S16`).
 
 ## Confirmed Wins (Keep & Build Upon)
 
-- **`v17` Direction A — Residual Hybrid Learning over `Chronos-3-base ctx=1k` (4/4 promoted, ALL broke project single-model `F4_32f` record `0.37117`!)**:
-  - Built 7 strictly causal historical `Chronos-3-base ctx=1024 --no-lead1` origins (`c3_hist_anchor_v17.npz`: `909, 925, 941, 1275, 1307, 1576, 1608`) + 6 existing fold origins (`13` total, `o + 16 <= cutoff`). Dropping high-card `series_id` prevented memorizing 5-window biases and remapping intra-horizon `dw` eliminated `dw=0` skew.
-  - `res_tabm_c3_v17`: **`F4_32f=0.36888`** (ALL-TIME record, `-0.00347` vs `c3_1k`, `+0.00247` from full `v16`!), `All6o=0.38059`, `SeasO=0.38891`, `H1-3=0.35799`, `SCHOOL=0.57033`, `GROCERY II=0.5631`.
-  - `res_xgb_c3_v17`: **`F4_32f=0.36932`**, `GROCERY II=0.5613`, `SeasO=0.39176`, `All6o=0.38327` (`3.5 min`).
-  - `res_lgb_c3_v17`: **`F4_32f=0.36994`**, `GROCERY II=0.5659`, `SeasO=0.39375`, `All6o=0.38405` (`4.0 min`).
-  - `res_cat_c3_v17`: **`F4_32f=0.37056`**, **`GROCERY II=0.5572`** (`-0.0113` vs `v16`!), `SeasO=0.39188`, `S15o=0.39999` (`4.9 min`).
-- **`v17` Direction B — Discrete-Count Distributional TabM**:
-  - `nn_tabm_count_v17` (K=8 exact discrete-count + continuous tail, no `softplus` floor, +7 causal intermittency feats): `F4_32f=0.37402`, `LINGERIE=0.6148`, `S16o=0.38028`, `zero_mse_share=0.1893` (down from `nn_tabm_big_v15`'s `0.196`), `corr_32f=0.9793`.
-  - `nn_zinb_panel_v17` (exact ZINB PMF `c=0..24` + smooth tail joint-panel NN): `F4_all33=0.37723`, `F4_32f=0.37225`, **`SCHOOL=0.51163`** (strongest single-model `SCH` in `v11..v17`), **`CELEBRATION=0.5278`** (beats `v16` `0.5289`), `LINGERIE=0.6147`, `SeasO=0.38860`, `All6o=0.38092`.
-  - `gbdt_lgb_hurdle_v17` (unified multi-horizon 2-stage Platt-calibrated Hurdle LightGBM + Croston-SBA & zero-streak): **`F4_32f=0.37294`** (strongest LightGBM ever), **`LINGERIE=0.6135`**, `32f_bias=-0.0029`, `zero_mse_share=0.1905`, `corr_32f=0.9809`.
-- **`v17` Direction C — Foundation Scaling**:
-  - `tsfm_chronos3_large_ctx512_v17` (`amazon/chronos-3-large`, `ctx=512`, `--no-lead1`): `F4_32f=0.37492`, **`SeasO=0.38978`** (best TSFM seasonal score in project history; `S15o=0.39514`), `All6o=0.38605` (beats `c3_1k` despite half context), `corr_32f=0.9778`.
-- **Strict 6-fold leak-free CV (`src/cv_v11.py`)**: `F1–F4` (recent contiguous 16d) + `S15/S16` (Aug 16–31 seasonal pseudo-tests with warm-open store masks) tracks Public LB direction reliably (`v11 0.36815 → v12 0.36803 → v13 0.36755 → v14 0.36725 → v16 0.36717`).
-- **Causal promo repair (`v11/v12`)**: Repairing the `2017-08-16` promo anomaly (`17.137 → 9.017`) and isolated blanks (`with_blanks` beat `whole_only` by `-0.02429` on flagged store-days) while preserving genuine `2017-08-30` spike (`12.060`) is foundational.
-- **Long-context cross-institution zero-shot TSFMs (`v15/v16`)**:
-  - `Chronos-3-base ctx=1024` (`--no-lead1`, 19-quantile expectation integration, family cross-learning) achieved `F4_32f = 0.37235`, `GROCERY II = 0.5659`, and #1 weight `28.25%`.
-  - `Google TimesFM-3.0` (`past_only + past_future` covariates) achieved `F4_32f = 0.37622`, `corr = 0.9457`, weight `4.04%`.
-  - `NX-AI TiRex` achieved lowest `zero_mse_share = 0.165` and `corr = 0.9037`.
-- **Heterogeneous neural + tree core**: `CountHurdleNetV15` (6 discrete count buckets + continuous tail: `10.17%` weight, strong `SCH` & `GROCERY II`), `nn_hurdle_store_v13` (`10.27%`), `gbdt_xgb_recursive_v14` (`8.67%`, strong zero calibration), `TabM` (`3.48%`).
-- **Nested active-pruned Meta-Ridge (`v16`)**: Pruning dead weights (`wg_tr > 0.002`) per fold before `alpha=2000` Ridge cut 29 noisy models to 12 active models across 5 paradigms, pushing `All6_32f` below `0.370` (`0.36964`).
-- **Isolated `SCHOOL` routing**: Keeping pure zero-shot TSFMs out of the `SCHOOL` rank pool + `school_top6_simplex + sierra_cal(0.6)` preserves `F4_SCH = 0.50098`.
+- **`v16` Champion (`LB 0.36717`, commit `968bc51`)**: Balanced 5-paradigm mix (`Chronos-3 28.2%`, `TimesFM-3.0 4.0%`, `Pure NN 54.3%`, `Pure GBDT 13.4%`) + nested active-pruned Meta-Ridge (`v13`, `alpha=2000`) + non-TSFM `SCHOOL` top6 + `sierra_cal(0.6)` + `eb_cap_ha_log1p` (`TEST_logm=3.59170`).
+- **Clean reusable `v17` asset**: `tsfm_chronos3_large_ctx512_v17` (`SeasO=0.38978` best TSFM seasonal; solo addition to `v16` improved `F4: 0.37409 -> 0.37394` and `S15: 0.39000 -> 0.38971` while keeping `S16=0.37432` and `C3_w=0.31`).
+- **True orthogonal paradigms win LB**: `TimesFM-3.0 (corr=0.9457)` and `TiRex (corr=0.9037, z_mse=0.165)` drove `v16`'s LB record; causal promo repair (`2017-08-16: 17.137 -> 9.017`) and `--no-lead1` remain mandatory.
 
-## Disproven Dead Ends & Known Landmines (Do NOT Repeat)
+## Disproven Dead Ends & Landmines (Do NOT Repeat)
 
-- **Right-boundary `promo_lead1` cliff**: Padding `p_lead1[-1] = 0.0` caused `+0.06..0.08` RMSLE cliff at `h=16` (`2017-08-31` payday). Always use `--no-lead1` or symmetric backward-only promo dynamics.
-- **Uncentered `log_tx` & raw `time_idx`**: Caused extrapolation drift across years/folds; removed in `v11`/`v13`. Always center/residualize Stage-1 `transactions` causally per origin.
-- **Early-stopping on outer validation fold**: Causes severe optimistic CV bias (`v10` bug fixed in `v11`). Use fixed schedules/SWA or strict inner holdout + refit.
-- **Macro GBDT soft reconciliation (`v14`)**: Rejected automatically (`lam=(0,0)`) by nested CV gate.
-- **`AxialPanelNetV16` (3-axis spacetime transformer)**: Failed F4 smoke gate (`F4_32f = 0.39601 > 0.378`); do not revive without fundamentally stronger inductive bias or pretraining.
-- **Unpruned 29-model Ridge**: Adds noise columns from zero-weight models; always prune strictly inside each training fold.
-- **Manual Public LB scalar shifts**: Overfits a single 16-day window; strictly forbidden since `v11`.
-- **`series_id` in residual GBDTs over few anchor origins (`v17`)**: Memorized per-series mean residual bias over 5–13 windows (`10×` higher gain than any real feature), exploding `GROCERY II` from `0.56` to `0.613`. Always drop `series_id` in low-origin residual trees.
-- **Windows WDDM `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` + concurrent heavy CPU/GPU jobs (`v17`)**: Caused `CUBLAS_STATUS_EXECUTION_FAILED` on `Chronos-3`; run one heavy job at a time and use fresh per-origin subprocesses with per-family `empty_cache()`.
-- **4-bucket LightGBM over >1.2M rows/bucket (`v17`)**: Slower than 8-bucket (~25 min/fold CPU); use `--unified` multi-horizon mode (`~2-6 min/fold`).
-- **Per-fold `Chronos-2` LoRA fine-tuning on `ctx=512` (`v17_09`)**: Catastrophic forgetting degraded `F4_32f` from zero-shot `0.38211` to `0.39421` (`F3=0.42474`, `F4=0.42000`), despite `corr_32f=0.9341`. Rejected and removed.
-- **Weekly-patched `PatchTST` trained from scratch (`v17_10`)**: Missed member gates (`F4_32f=0.37957`, `corr_32f=0.9641`, weak seasonal `SeasO=0.41378`). Rejected and removed.
-
-## `v17` Active Ensemble Profile (`v17_champ`: 13 Active Models, `40.03%` New `v17` Weight!)
-
-- **`v17` beats `v16` strictly out-of-fold across all primary gates**: `F4_all33=0.37080` (`-0.00041`), `F4_32f=0.36585` (`-0.00056`), `SeasO=0.38139` (`-0.00085`), `All6o=0.37423` (`-0.00056`), `H 1-3=0.35562`, `H 4-8=0.36825`, `H 9-16=0.37789`.
-- **Top active weights**: `res_tabm_c3_v17` (**23.17% #1!**), `nn_hurdle_store_v12` (9.05%), `tsfm_chronos3_base_ctx1k_v16` (8.51%), `tsfm_chronos3_large_ctx512_v17` (**8.38% #4!**), `nn_count_hurdle_v15` (7.41%), `nn_hurdle_matched_v11` (6.99%), `nn_hurdle_store_v13` (6.51%), `res_xgb_c3_v17` (**6.41%**), `nn_adaptive_cal_v12` (6.26%), `gbdt_xgb_recursive_v14` (6.14%), `tsfm_timesfm3_cov_v16` (4.89%), `nn_panel_factor_v11` (4.22%), `nn_zinb_panel_v17` (**2.07% global + 29.33% in `SCHOOL`**).
-- **Routing & Post-proc**: Nested active-pruned conditional Meta-Ridge (`v13`, `alpha=2000`, `min_weight=0.002`, 13 active models) + `school_top6_simplex` (`nn_hurdle_matched_v11` 44.6%, `nn_zinb_panel_v17` 29.3%, `sch_lgb_dir` 26.0%) + `sierra_cal(0.6)` + `eb_cap_ha_log1p`.
-- **Submission**: `submissions/sub_v17.csv` (28,512 rows, double-SHA256 `a2c8026817ed2078191bb9722c28d7e001997ce783ec164404b4f0db6d9dc09f`, `mean=437.12`, `SCH7=440.8`, `08-16=443.64`, `08-30=428.91`, `08-31=399.38`).
-- **Remaining error hotspots (`v17`)**: `LINGERIE=0.6142`, `GROCERY II=0.5621` (`-0.0064` vs `v16`), `CELEBRATION=0.5274` (`-0.0015`), `HARDWARE=0.5227`, `SCHOOL=0.5040`, `zero_mse_share=0.1929`, `zero_bias=+0.2304`, `H 9-16=0.37789`.
+- Uncentered residual models trained on 2015 anchor origins (`o=909..941`) or with `o < par_cut` borrowed features (`v17` LB regression).
+- Letting Amazon `Chronos-3` + residual clones exceed `36%` total weight (`v17` `46.5%` broke `TEST_logm` balance).
+- Replacing `v16` `SCHOOL` router with a model that loses on `F1..F4` (`nn_zinb_panel_v17` lost all 4 2017 folds).
+- Right-boundary `promo_lead1` cliff, uncentered `log_tx`, raw `time_idx`, early-stopping on outer val folds, manual Public LB scalar shifts, `series_id` in low-origin residual trees, `Chronos-2` LoRA (`v17_09`), scratch `PatchTST` (`v17_10`), `AxialPanelNetV16`.
 
 ## Next High-Leverage Hypothesis Pool (`v18`)
 
-1. Multi-anchor residual stacking: train `TabM` / `XGBoost` residuals over `Chronos-3-Large (ctx=512)` and `TimesFM-3.0` (not just `Chronos-3-base ctx=1k`).
-2. `Chronos-3-Large` with `ctx=1024` (on higher-VRAM GPU or split-fold overnight run) + `res_tabm_c3_v17` scaled to 4 seeds & 18 epochs.
-3. Dedicated `LINGERIE` / `SCHOOL` / `zero_bias` post-calibration: `v17` improved `GROCERY II (-0.0064)` & `CELEBRATION (-0.0015)` while `LINGERIE` rose slightly (`0.6121 -> 0.6142`); explore zero-inflated hurdle meta-routing specifically for `zrate_91 > 0.2`.
-4. Additional non-Amazon zero-shot TSFM families (e.g., Moirai-2, Sundial) with `--no-lead1` quantile-expectation integration.
+1. **Non-Amazon orthogonal TSFM (`corr_f4_32f < 0.95`)**: Moirai-2 / Sundial / Toto / store-grouped TimesFM-3.0.
+2. **Debiased post-2016 origin-centered residual model** (strict `< o` causality, drop 2015 origins, anchored on `TimesFM-3.0` or zero-centered over TSFM) capturing `GROCERY II` & promo spikes without shifting `F4`/`TEST` mean.
+3. **Promo-transition & medium-count (`0 < zr91 < 0.40`) specialist** explicitly fixing `promo started (-0.0179)` / `promo ended (+0.0076)` and `GROCERY II (-0.124)` / `Store 52 (-0.0325)`.
+4. **Per-store Sierra `SCHOOL` BTS amplitude specialist** targeting `S45/S47/S50` under-prediction while strictly improving `F1..F4` `F4_SCH < 0.50098`.
+5. **Backbone-capped (`C3 <= 35%`) `ensemble_v18.py`** validated end-to-end by hardened 9-gate `judge_gate.py --mode ensemble`.
