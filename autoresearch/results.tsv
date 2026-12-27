@@ -1,0 +1,8 @@
+timestamp	exp_id	parent_id	git_sha	family	hypothesis	cv_primary	cv_secondary	runtime_s	status	notes
+2026-12-23 00:00:00	v11_champ	v10_c3	6c6d57f	ensemble	Leak-free 6-fold CV + neural promo imputer + 10-model global simplex	0.375250	0.378410	0.0	baseline	F4_32f=0.36978 SeasO=0.38500 LB=0.36815
+2026-12-24 00:00:00	v12_champ	v11_champ	1f745cc	ensemble	Stage-1 tx + SWA panel NNs + 4-bucket Direct GBDT + horizon simplex + SCHOOL/HA	0.373820	0.377370	0.0	keep	F4_32f=0.36917 SeasO=0.38474 LB=0.36803
+2026-12-25 00:00:00	v13_champ	v12_champ	bf40a94	ensemble	Origin-exact causal v13 features + rolling quantiles + 8b GBDT + decoupled 32f Ridge	0.372980	0.376390	0.0	keep	F4_32f=0.36818 SeasO=0.38348 LB=0.36755
+2026-12-25 12:00:00	v14_champ	v13_champ	bf40a94	ensemble	Add zero-shot Chronos-2/3 + TabM + Seq2Seq WaveNet + Recursive GBDT (20 models)	0.372720	0.376010	0.0	keep	F4_32f=0.36769 SeasO=0.38287 LB=0.36725
+2026-12-26 00:00:00	v15b_champ	v14_champ	4635a6b	ensemble	Cliff-free dual-axis Chronos (--no-lead1) + CountHurdleNet + scaled TabM	0.371910	0.375400	0.0	keep	F4_32f=0.36714 SeasO=0.38266 LB=0.36734
+2026-12-26 18:00:00	v16_axial_smoke	v15b_champ	968bc51	nn_axial	3-axis spacetime panel transformer AxialPanelNetV16 F4 smoke test	0.396010	0.000000	0.0	smoke_reject	F4_32f=0.39601 > 0.378 gate
+2026-12-26 23:00:00	v16_champ	v15b_champ	968bc51	ensemble	Chronos-3 ctx=1k + TimesFM-3.0 + TiRex + nested active-pruned Meta-Ridge	0.371206	0.374790	0.0	keep	F4_32f=0.36641 SeasO=0.38224 H9_16=0.37832 LB=0.36717

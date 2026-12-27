@@ -10,6 +10,9 @@ data/processed/v13/
 data/processed/v14/
 data/processed/v15/
 data/processed/v16/
+data/processed/v17/
+data/processed/v18/
+autoresearch/runs/
 *.parquet
 *.csv.gz
 *.zip
