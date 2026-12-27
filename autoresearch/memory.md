@@ -41,15 +41,17 @@ Distilled from `v0.1`–`v16` history (`README.md` & `reports/ensemble_summary_v
 - **Per-fold `Chronos-2` LoRA fine-tuning on `ctx=512` (`v17_09`)**: Catastrophic forgetting degraded `F4_32f` from zero-shot `0.38211` to `0.39421` (`F3=0.42474`, `F4=0.42000`), despite `corr_32f=0.9341`. Rejected and removed.
 - **Weekly-patched `PatchTST` trained from scratch (`v17_10`)**: Missed member gates (`F4_32f=0.37957`, `corr_32f=0.9641`, weak seasonal `SeasO=0.41378`). Rejected and removed.
 
-## `v16` Active Ensemble Profile (12 Active Models, 5 Paradigms)
+## `v17` Active Ensemble Profile (`v17_champ`: 13 Active Models, `40.03%` New `v17` Weight!)
 
-- Top weights: `tsfm_chronos3_base_ctx1k_v16` (28.25%), `nn_hurdle_store_v13` (10.27%), `nn_count_hurdle_v15` (10.17%), `nn_hurdle_store_v12` (8.84%), `gbdt_xgb_recursive_v14` (8.67%), `nn_panel_factor_v11` (7.63%), `nn_hurdle_matched_v11` (6.99%), `nn_adaptive_cal_v12` (6.32%), `gbdt_xgb_hurdle_v11` (4.76%), `tsfm_timesfm3_cov_v16` (4.04%), `nn_tabm_big_v15` (3.48%), `nn_hurdle_matched_v15` (0.57%).
-- Remaining error hotspots: `LINGERIE=0.6121`, `GROCERY II=0.5685`, `CELEBRATION=0.5289`, `HARDWARE=0.5225`, `SCH=0.5010`, `zero_mse_share=0.1887`, `zero_bias=+0.2267`, `H 9-16=0.37832`.
+- **`v17` beats `v16` strictly out-of-fold across all primary gates**: `F4_all33=0.37080` (`-0.00041`), `F4_32f=0.36585` (`-0.00056`), `SeasO=0.38139` (`-0.00085`), `All6o=0.37423` (`-0.00056`), `H 1-3=0.35562`, `H 4-8=0.36825`, `H 9-16=0.37789`.
+- **Top active weights**: `res_tabm_c3_v17` (**23.17% #1!**), `nn_hurdle_store_v12` (9.05%), `tsfm_chronos3_base_ctx1k_v16` (8.51%), `tsfm_chronos3_large_ctx512_v17` (**8.38% #4!**), `nn_count_hurdle_v15` (7.41%), `nn_hurdle_matched_v11` (6.99%), `nn_hurdle_store_v13` (6.51%), `res_xgb_c3_v17` (**6.41%**), `nn_adaptive_cal_v12` (6.26%), `gbdt_xgb_recursive_v14` (6.14%), `tsfm_timesfm3_cov_v16` (4.89%), `nn_panel_factor_v11` (4.22%), `nn_zinb_panel_v17` (**2.07% global + 29.33% in `SCHOOL`**).
+- **Routing & Post-proc**: Nested active-pruned conditional Meta-Ridge (`v13`, `alpha=2000`, `min_weight=0.002`, 13 active models) + `school_top6_simplex` (`nn_hurdle_matched_v11` 44.6%, `nn_zinb_panel_v17` 29.3%, `sch_lgb_dir` 26.0%) + `sierra_cal(0.6)` + `eb_cap_ha_log1p`.
+- **Submission**: `submissions/sub_v17.csv` (28,512 rows, double-SHA256 `a2c8026817ed2078191bb9722c28d7e001997ce783ec164404b4f0db6d9dc09f`, `mean=437.12`, `SCH7=440.8`, `08-16=443.64`, `08-30=428.91`, `08-31=399.38`).
+- **Remaining error hotspots (`v17`)**: `LINGERIE=0.6142`, `GROCERY II=0.5621` (`-0.0064` vs `v16`), `CELEBRATION=0.5274` (`-0.0015`), `HARDWARE=0.5227`, `SCHOOL=0.5040`, `zero_mse_share=0.1929`, `zero_bias=+0.2304`, `H 9-16=0.37789`.
 
-## Next High-Leverage Hypothesis Pool (`v17`)
+## Next High-Leverage Hypothesis Pool (`v18`)
 
-1. Residual GBDT / TabM predicting `y_log - y_hat_chronos3_ctx1k` with origin-exact promo/holiday/payday features.
-2. Per-fold causal LoRA fine-tuning of Chronos-2/3 (strictly `t < cutoff`, no `p_lead1` cliff).
-3. Intermittent/low-count zero-inflated specialist targeting the 8 worst families & `zero_bias (+0.2267)`.
-4. Orthogonal TSFM / tabular NN family (e.g. Moirai-2, RealMLP, PatchTST) with `corr < 0.94`.
-5. Nested horizon-banded Meta-Ridge + CV-gated zero-threshold / variance shrinkage post-processing.
+1. Multi-anchor residual stacking: train `TabM` / `XGBoost` residuals over `Chronos-3-Large (ctx=512)` and `TimesFM-3.0` (not just `Chronos-3-base ctx=1k`).
+2. `Chronos-3-Large` with `ctx=1024` (on higher-VRAM GPU or split-fold overnight run) + `res_tabm_c3_v17` scaled to 4 seeds & 18 epochs.
+3. Dedicated `LINGERIE` / `SCHOOL` / `zero_bias` post-calibration: `v17` improved `GROCERY II (-0.0064)` & `CELEBRATION (-0.0015)` while `LINGERIE` rose slightly (`0.6121 -> 0.6142`); explore zero-inflated hurdle meta-routing specifically for `zrate_91 > 0.2`.
+4. Additional non-Amazon zero-shot TSFM families (e.g., Moirai-2, Sundial) with `--no-lead1` quantile-expectation integration.
