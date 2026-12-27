@@ -4,6 +4,14 @@ Distilled from `v0.1`–`v16` history (`README.md` & `reports/ensemble_summary_v
 
 ## Confirmed Wins (Keep & Build Upon)
 
+- **`v17` Direction A — Residual Hybrid Learning over `Chronos-3-base ctx=1k` (4/4 promoted, ALL broke project single-model `F4_32f` record `0.37117`!)**:
+  - Built 7 strictly causal historical `Chronos-3-base ctx=1024 --no-lead1` origins (`c3_hist_anchor_v17.npz`: `909, 925, 941, 1275, 1307, 1576, 1608`) + 6 existing fold origins (`13` total, `o + 16 <= cutoff`). Dropping high-card `series_id` prevented memorizing 5-window biases and remapping intra-horizon `dw` eliminated `dw=0` skew.
+  - `res_tabm_c3_v17`: **`F4_32f=0.36888`** (ALL-TIME record, `-0.00347` vs `c3_1k`, `+0.00247` from full `v16`!), `All6o=0.38059`, `SeasO=0.38891`, `H1-3=0.35799`, `SCHOOL=0.57033`, `GROCERY II=0.5631`.
+  - `res_xgb_c3_v17`: **`F4_32f=0.36932`**, `GROCERY II=0.5613`, `SeasO=0.39176`, `All6o=0.38327` (`3.5 min`).
+  - `res_lgb_c3_v17`: **`F4_32f=0.36994`**, `GROCERY II=0.5659`, `SeasO=0.39375`, `All6o=0.38405` (`4.0 min`).
+  - `res_cat_c3_v17`: **`F4_32f=0.37056`**, **`GROCERY II=0.5572`** (`-0.0113` vs `v16`!), `SeasO=0.39188`, `S15o=0.39999` (`4.9 min`).
+- **`v17` Direction B — Discrete-Count Distributional TabM**:
+  - `nn_tabm_count_v17` (K=8 exact discrete-count + continuous tail, no `softplus` floor, +7 causal intermittency feats): `F4_32f=0.37402`, `LINGERIE=0.6148`, `S16o=0.38028`, `zero_mse_share=0.1893` (down from `nn_tabm_big_v15`'s `0.196`), `corr_32f=0.9793`.
 - **Strict 6-fold leak-free CV (`src/cv_v11.py`)**: `F1–F4` (recent contiguous 16d) + `S15/S16` (Aug 16–31 seasonal pseudo-tests with warm-open store masks) tracks Public LB direction reliably (`v11 0.36815 → v12 0.36803 → v13 0.36755 → v14 0.36725 → v16 0.36717`).
 - **Causal promo repair (`v11/v12`)**: Repairing the `2017-08-16` promo anomaly (`17.137 → 9.017`) and isolated blanks (`with_blanks` beat `whole_only` by `-0.02429` on flagged store-days) while preserving genuine `2017-08-30` spike (`12.060`) is foundational.
 - **Long-context cross-institution zero-shot TSFMs (`v15/v16`)**:
@@ -23,6 +31,9 @@ Distilled from `v0.1`–`v16` history (`README.md` & `reports/ensemble_summary_v
 - **`AxialPanelNetV16` (3-axis spacetime transformer)**: Failed F4 smoke gate (`F4_32f = 0.39601 > 0.378`); do not revive without fundamentally stronger inductive bias or pretraining.
 - **Unpruned 29-model Ridge**: Adds noise columns from zero-weight models; always prune strictly inside each training fold.
 - **Manual Public LB scalar shifts**: Overfits a single 16-day window; strictly forbidden since `v11`.
+- **`series_id` in residual GBDTs over few anchor origins (`v17`)**: Memorized per-series mean residual bias over 5–13 windows (`10×` higher gain than any real feature), exploding `GROCERY II` from `0.56` to `0.613`. Always drop `series_id` in low-origin residual trees.
+- **Windows WDDM `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` + concurrent heavy CPU/GPU jobs (`v17`)**: Caused `CUBLAS_STATUS_EXECUTION_FAILED` on `Chronos-3`; run one heavy job at a time and use fresh per-origin subprocesses with per-family `empty_cache()`.
+- **4-bucket LightGBM over >1.2M rows/bucket (`v17`)**: Slower than 8-bucket (~25 min/fold CPU); use `--unified` multi-horizon mode (`~2 min/fold`).
 
 ## `v16` Active Ensemble Profile (12 Active Models, 5 Paradigms)
 
