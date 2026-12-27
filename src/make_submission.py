@@ -99,12 +99,18 @@ def main() -> None:
         for fi in range(N_FAMILIES):
             pred_log[:, :, fi] = np.tensordot(weights[fi], test_stack[:, :, :, fi], axes=(0, 0))
 
-    # Optional v13 second-order conditional Ridge meta-stacker
+    # Optional v13 / v16 second-order conditional Ridge meta-stacker
     if manifest.get("use_meta_ridge") and manifest.get("meta_ridge_cfg") is not None:
-        from src.ensemble_v13 import build_meta_context_v13, build_meta_matrix
         mc = manifest["meta_ridge_cfg"]
-        meta_ctx = build_meta_context_v13(panel)["TEST"]
-        X_te = build_meta_matrix(test_stack, pred_log, meta_ctx)
+        ts_meta = test_stack[mc["active_indices"]] if mc.get("active_indices") is not None else test_stack
+        if mc.get("meta_version") == "v16":
+            from src.ensemble_v16 import build_meta_context_v16, build_meta_matrix_v16
+            meta_ctx = build_meta_context_v16(panel)["TEST"]
+            X_te = build_meta_matrix_v16(ts_meta, pred_log, meta_ctx)
+        else:
+            from src.ensemble_v13 import build_meta_context_v13, build_meta_matrix
+            meta_ctx = build_meta_context_v13(panel)["TEST"]
+            X_te = build_meta_matrix(ts_meta, pred_log, meta_ctx)
         mu = np.asarray(mc["mu"], dtype=np.float64)
         sd = np.asarray(mc["sd"], dtype=np.float64)
         beta = np.asarray(mc["beta"], dtype=np.float64)
@@ -115,7 +121,7 @@ def main() -> None:
             pred_log[:, :, panel.school_idx] = pred_sch
         else:
             pred_log = pred_adj
-        print(f"[make_submission] Applied conditional Ridge meta-stacker alpha={mc['alpha']:g} (exclude_school={bool(mc.get('exclude_school', False))})")
+        print(f"[make_submission] Applied conditional Ridge meta-stacker ({mc.get('meta_version', 'v13')}) alpha={mc['alpha']:g} (exclude_school={bool(mc.get('exclude_school', False))})")
 
     # Optional v15 promo-split conditional Ridge meta-stacker
     if manifest.get("use_promo_split_ridge") and manifest.get("promo_split_ridge_cfg") is not None:

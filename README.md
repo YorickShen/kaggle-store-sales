@@ -2,12 +2,33 @@
 
 > **Competition**: [Store Sales - Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)  
 > **Metric**: Root Mean Squared Logarithmic Error (RMSLE)  
-> **Best Public LB (`v14`, ref `60482254`, Rank `356 / 1,360`)**: **`0.36725`** (`-0.06552` vs. baseline `0.43277`, `-0.00030` vs. `v13` `0.36755`, `-0.00078` vs. `v12` `0.36803`, `-0.00090` vs. `v11` `0.36815`, `-0.00133` vs. `v10_c3` `0.36858`)  
-> **Best Strict Leak-Free 6-Fold CV (`v15b`, ref `60495239`, LB `0.36734` #361)**: **`F4_all33 = 0.37191`** (`32f = 0.36714`, `SCH = 0.50098`, `S15o = 0.38979`, `S16o = 0.37545`, `SeasO = 0.38266`, `All6o = 0.37540`; **`-0.00081` F4 / `-0.00055` 32f / `-0.00021` SeasO / `-0.00061` All6o vs. `v14`**, zero early-stopping leakage, zero LB-tuned shifts, zero external data)
+> **Best Public LB (`v16`, ref `60529753`, Rank `356 / 1,359`)**: **`0.36717`** (`-0.06560` vs. baseline `0.43277`, `-0.00008` vs. `v14` `0.36725`, `-0.00038` vs. `v13` `0.36755`, `-0.00086` vs. `v12` `0.36803`, `-0.00098` vs. `v11` `0.36815`, `-0.00141` vs. `v10_c3` `0.36858`)  
+> **Best Strict Leak-Free 6-Fold CV (`v16`)**: **`F4_all33 = 0.37121`** (`32f = 0.36641`, `SCH = 0.50098`, `S15o = 0.39005`, `S16o = 0.37433`, `SeasO = 0.38224`, `All6o = 0.37479`; **`-0.00151` F4 / `-0.00128` 32f / `-0.00063` SeasO / `-0.00122` All6o vs. `v14`**, **`-0.00070` F4 / `-0.00061` All6o vs. `v15b`**, zero early-stopping leakage, zero LB-tuned shifts, zero external data)
 
 ![Ablation Progression and Horizon Error Curve](figures/07_ablation_progression.png)
 
-## -1. `v15 / v15b` 零断崖双轴 Chronos + 离散计数分布头 + 扩容 TabM（新最佳严格 6 折 CV）
+## -2. `v16` 跨机构多基础模型（Chronos-3 2.8yr + Google TimesFM 3.0 + NX-AI TiRex）+ 严格嵌套剪枝 Meta-Ridge（新最佳 CV & LB）
+
+在 `v15b` 基础上引入 **两家全新非 Amazon 预训练时序基础模型**、将 `Chronos-3-base` 上下文扩展至 **2.8 年（`ctx=1024`）**，并用 **100% 严格嵌套活跃剪枝 Meta-Ridge** 消除死权重噪声（全部严格遵守官方 6 张表、零外部数据、零早停泄漏，`data/processed/v16/` 非破坏隔离）：
+1. **`tsfm_chronos3_base_ctx1k_v16`（`amazon/chronos-3-base`, `ctx=1024`, `--no-lead1`, 零样本）**：
+   - 较 `ctx=512` 全面暴降：**`F4_all33: 0.38573 → 0.38146`（`-0.00427`）**、**`F4_32f: 0.37636 → 0.37235`（`-0.00401`，零样本击败全部 GBDT / TabM / WaveNet！）**、**`H 9-16: 0.39360 → 0.38806`（`-0.00554`）**、**`GROCERY II = 0.5659`（创全项目单模历史最佳！）**、`32f_bias = +0.0001`。
+   - **全局 29 模 Simplex 直接拿下第 1 名权重 `28.25%`！**
+2. **`tsfm_timesfm3_cov_v16`（Google `google/timesfm-3.0-pytorch`, 原生 `past_only + past_future` 协变量, 零样本，`src/train_tsfm_v16.py`）**：
+   - **`F4_32f = 0.37622`**（零样本超越 `Chronos-3-base ctx=512` 与 `gbdt_xgb_recursive_v14`），`GROCERY II = 0.5754`、`32f_bias = +0.0028`、`corr_nn13 = 0.9457`，拿下 **`4.04%` 权重**（**双机构零样本 TSFM 总权重达 `32.29%`！**）。
+3. **`tsfm_tirex_v16`（NX-AI `TiRex` xLSTM, 零样本，`1.45 min` 全 6 折）**：`F4_32f = 0.39024`、**`zero_mse_share = 0.165`（历史最低零值误差占比）**、`corr_nn13 = 0.9037`。
+4. **3 轴时空面板 Transformer `AxialPanelNetV16`（`src/train_axial_panel_v16.py`）**：实现 `H=16 × S=54 × F=33` 因子化注意力 + 零泄漏自测（`diff=(0,0,0,0)`）；修复后 F4 Smoke Test `F4_32f = 0.39601`（未达 `<=0.378` 晋级门控，按实验纪律跳过全量训练）。
+5. **100% 严格嵌套活跃剪枝 Meta-Ridge + 非 TSFM `SCHOOL` 路由（`src/ensemble_v16.py`）**：
+   - 在每折训练集上仅保留 `wg_tr > 0.002` 的活跃模型（29 模 / 120 噪声列 → **12 个跨 5 范式活跃模型 / 52 干净列**），`alpha=2000` 让 **`All6_32f` 历史首次跌破 `0.370`（`0.36964`！）**、`Seas_32f` 跌破 `0.376`（`0.37596`！）；同时隔离纯零样本 TSFM 不进入 `SCHOOL` 排名池，恢复 `F4 SCH = 0.50098`。
+
+| 版本 | `F4_all33` | `F4_32f` | `F4_SCH` | `S15o` | `S16o` | `SeasO` | `All6o` | `H 9–16` | **Public LB** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `v14` (`ref 60482254`) | `0.37272` | `0.36769` | `0.50799` | `0.39022` | `0.37543` | `0.38287` | `0.37601` | — | `0.36725` (#356) |
+| `v15b` (`ref 60495239`) | `0.37191` | `0.36714` | **`0.50098`** | **`0.38979`** | `0.37545` | `0.38266` | `0.37540` | `0.37922` | `0.36734` (#361) |
+| **`v16` (Best CV & LB)** | **`0.37121`** | **`0.36641`** | **`0.50098`** | `0.39005` | **`0.37433`** | **`0.38224`** | **`0.37479`** | **`0.37832`** | **`0.36717` (#356)** |
+
+> `submissions/sub_v16.csv`（28,512 行，29 模 SHA256 全验，`output_sha256 = 8a2582c384a33743...`，Kaggle ref `60529753`，**Public LB `0.36717`，Rank `356 / 1,359`**，距前 200 名 `0.36217` 差 `0.00500`）：`mean = 435.59`、`logm = 3.59170`、`SCH7 = 449.45`、`2017-08-16 = 441.80`、`2017-08-30 = 428.72`、`2017-08-31 = 397.49`（4 折明细创历史全线最佳：`F1 0.37144` / `F2 0.36172` / `F3 0.37757` / `F4 0.37391`）。
+
+## -1. `v15 / v15b` 零断崖双轴 Chronos + 离散计数分布头 + 扩容 TabM（历史最佳严格 6 折 CV）
 
 在 `v14` 基础上定位并修复了两处关键边界悬崖，并新增离散计数分布神经网络与扩容跨店上下文 `TabM`（全部严格遵守官方 6 张表、零外部数据、零早停泄漏，`data/processed/v15/` 非破坏隔离）：
 1. **消除 `StoreHistoryV15` 右边界截断（`src/panel_data_v15.py`）**：`features_v14.py` 的 `promo_lead_v14` 在 `val_end` 截断导致前瞻通道在 `h=14..16` 塌陷（`F4 SCHOOL h=16 +0.2913`）；改为仅保留后向无边界偏移通道 `prev3 / 3.0` 与 `days_since_last / 60.0`，搭配 `cond_promo_v14` / `dow_ewma` / `payday_clock_tx_te`，通过零泄漏自测（`x=(2,33,115), ctx=(2,46), dx=0.0, dc=0.0`）。
