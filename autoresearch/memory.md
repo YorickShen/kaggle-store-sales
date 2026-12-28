@@ -1,6 +1,6 @@
 # Store Sales Tier-3 Cognitive Cache (`memory.md`)
 
-Distilled from `v0.1`–`v19` history (`2026-12-28`). Current promoted CV champion clearing **all 9 hardened gates** is **`v19_champ`** (**`F4_all33=0.37067`**, `F4_32f=0.36586`, **`All6o=0.37433`**, `SeasO=0.38193`, **`F4=0.37326`**, **`S16=0.37433`**, **`SCH=0.50097`**, **`z_mse=0.1885`**, **`C3_w=0.264`**, `TEST_logm=3.59319`, double-SHA256 `1D3C491AC6DFEE30...`). Previous 9/9-gate CV champion was `v18_champ` (`F4_all33=0.37105`, `All6o=0.37462`, Public LB `0.36720`). Best Public LB anchor remains `v16` (`0.36717`).
+Distilled from `v0.1`–`v19` history (`2026-12-28`). Current promoted CV **and Public LB** champion clearing **all 9 hardened gates** is **`v19_champ`** (**`F4_all33=0.37067`**, `F4_32f=0.36586`, **`All6o=0.37433`**, `SeasO=0.38193`, **`F4=0.37326`**, **`S16=0.37433`**, **`SCH=0.50097`**, **`z_mse=0.1885`**, **`C3_w=0.264`**, `TEST_logm=3.59319`, **Public LB `0.36706`**, ref `60602294`, `-0.00014` vs `v18` `0.36720` and `-0.00011` vs `v16` `0.36717`, double-SHA256 `1D3C491AC6DFEE30...`). Previous 9/9-gate CV champion was `v18_champ` (`F4_all33=0.37105`, `All6o=0.37462`, Public LB `0.36720`); prior LB anchor was `v16` (`0.36717`).
 
 ## `v19` Breakthrough Summary (All 9 Hardened Gates Cleared!)
 
