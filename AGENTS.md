@@ -1,6 +1,6 @@
 # Store Sales Agent Workspace Guide
 
-Context pointers for autonomous ML engineering on `store-sales-time-series-forecasting` (starting from champion `v16`, Public LB `0.36717`).
+Context pointers for autonomous ML engineering on `store-sales-time-series-forecasting` (starting from champion `v19`, Public LB `0.36706`, Deadline `2026-12-31`).
 
 ## Pointers (Read Before Modifying Code)
 
@@ -19,6 +19,6 @@ Context pointers for autonomous ML engineering on `store-sales-time-series-forec
 ## Hard Rules
 
 1. **Immutable judge**: Treat `src/cv_v11.py` and `autoresearch/judge_gate.py` as read-only during search. Score every model and ensemble strictly via `evaluate_oof_v11`.
-2. **Non-destructive isolation**: Write new experiment artifacts to `data/processed/v19/` (never overwrite `v11..v18` `.npz` files). Current CV champion clearing 9/9 gates is `v18` (`F4=0.37105`, `LB=0.36720`); best LB anchor is `v16` (`LB=0.36717`).
+2. **Non-destructive isolation**: Write new experiment artifacts to `data/processed/v20/` (never overwrite `v11..v19` `.npz` files). Current CV & LB champion clearing 9/9 gates is `v19` (`F4_all33=0.37067`, `All6o=0.37433`, `LB=0.36706`).
 3. **Zero leakage & zero external data**: Official 6 tables only (`data/raw/`). Run `leakage_scan.py --timeseries` plus counterfactual `t >= cutoff` zero-leakage tests on all new features; never early-stop on outer validation folds or tune scalars on Public LB.
 4. **Human confirmation for Kaggle uploads**: Require explicit approval before submitting to Kaggle.

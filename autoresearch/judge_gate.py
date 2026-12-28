@@ -44,30 +44,34 @@ from src.cv_v11 import (  # noqa: E402
     sha256_file,
 )
 
-# Locked v16 champion anchor (Best CV + Best Public LB 0.36717)
-V16_CHAMPION = {
-    "f4_all33": 0.371206,
-    "f4_32f": 0.366411,
-    "f4_school": 0.500984,
-    "fold_f4": 0.373915,
-    "s15_open": 0.390050,
-    "s16_open": 0.374328,
-    "seasonal_open": 0.382241,
-    "all6_open": 0.374790,
-    "zero_mse_share": 0.188653,
-    "h9_16": 0.378325,
-    "test_logm": 3.59170,
-    "test_logm_32f": 3.64774,
+# Locked v19 champion anchor (All-Time Best CV + Best Public LB 0.36706)
+CHAMPION = {
+    "name": "v19",
+    "lb": 0.36706,
+    "f4_all33": 0.370675,
+    "f4_32f": 0.365856,
+    "f4_school": 0.500965,
+    "fold_f4": 0.373263,
+    "s15_open": 0.389430,
+    "s16_open": 0.374332,
+    "seasonal_open": 0.381928,
+    "all6_open": 0.374330,
+    "zero_mse_share": 0.188528,
+    "h9_16": 0.377914,
+    "test_logm": 3.59319,
+    "test_logm_32f": 3.64928,
     "max_c3_weight": 0.36,
     "max_test_logm_drift": 0.0035,
     "worst3": {
-        "LINGERIE": 0.612141,
-        "GROCERY II": 0.568457,
-        "CELEBRATION": 0.528901,
+        "LINGERIE": 0.612192,
+        "GROCERY II": 0.563440,
+        "CELEBRATION": 0.527370,
     },
 }
+V16_CHAMPION = CHAMPION  # backward-compatible alias
 
-V16_OOF_PATH = PROJECT_ROOT / "data" / "processed" / "v16" / "oof_ensemble_v16.npy"
+CHAMPION_OOF_PATH = PROJECT_ROOT / "data" / "processed" / "v19" / "oof_ensemble_v19.npy"
+V16_OOF_PATH = CHAMPION_OOF_PATH
 SKILL_SCRIPTS_DIR = Path("D:/skill/kaggle-autoresearch/scripts")
 DEFAULT_LEDGER = PROJECT_ROOT / "autoresearch" / "results.tsv"
 
@@ -278,7 +282,7 @@ def main() -> int:
     parser.add_argument("--json-out", help="Optional path to dump evaluation JSON")
     parser.add_argument("--log", action="store_true", help="Append verdict to autoresearch/results.tsv")
     parser.add_argument("--exp-id", default="")
-    parser.add_argument("--parent", default="v16_champ")
+    parser.add_argument("--parent", default="v19_champ")
     parser.add_argument("--family", default="unknown")
     parser.add_argument("--hypothesis", default="")
     parser.add_argument("--runtime", type=float, default=0.0)
@@ -321,7 +325,7 @@ def main() -> int:
     verdict, rationale = _classify(metrics, corr, extra, mode=args.mode, label=label)
     digest = sha256_file(artifact_path)
 
-    print("=== Hardened v18+ Gate Comparison vs v16 Champion (LB 0.36717) ===")
+    print("=== Hardened v20+ Gate Comparison vs v19 Champion (LB 0.36706) ===")
     print(f"Artifact  : {artifact_path} (sha256={digest[:16]}...)")
     print(
         f"Aggregate : dF4_all={metrics['f4_all33'] - V16_CHAMPION['f4_all33']:+.5f} | "
