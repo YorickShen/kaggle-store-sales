@@ -79,6 +79,14 @@ def main() -> None:
         for bi, (lo, hi) in enumerate(manifest["horizon_bands"]):
             for fi in range(N_FAMILIES):
                 pred_log[lo:hi, :, fi] = np.tensordot(fhw[bi, fi], test_stack[:, lo:hi, :, fi], axes=(0, 0))
+    elif mode == "cluster_simplex" and manifest.get("cluster_weights") is not None and manifest.get("cluster_ids") is not None:
+        pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
+        cw = np.asarray(manifest["cluster_weights"], dtype=np.float64)
+        cids = np.asarray(manifest["cluster_ids"], dtype=np.int32)
+        gw = weights if weights.ndim == 1 else cw.mean(axis=0)
+        for fi in range(N_FAMILIES):
+            wf = cw[cids[fi]] if 0 <= cids[fi] < cw.shape[0] else gw
+            pred_log[:, :, fi] = np.tensordot(wf, test_stack[:, :, :, fi], axes=(0, 0))
     elif mode == "horizon_simplex" and manifest.get("horizon_weights") is not None:
         pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
         hw = np.asarray(manifest["horizon_weights"], dtype=np.float64)
@@ -179,6 +187,22 @@ def main() -> None:
             pred_log = pred_rec
         print(f"[make_submission] Applied Zero-Jensen macro reconcile lam_f={lam_f}, lam_s={lam_s}")
 
+    # Optional v19 nested payday-clock traffic OLS micro-calibration
+    if manifest.get("use_payday_tx_cal") and manifest.get("payday_tx_cfg") is not None:
+        from src.features_v14 import compute_payday_clock_tx_te
+        pc_tx = manifest["payday_tx_cfg"]
+        gamma_tx = float(pc_tx["gamma"])
+        beta_tx = float(pc_tx["beta"])
+        pte_t = compute_payday_clock_tx_te(panel, cutoff=1688)[1688:1704]
+        pred_adj = np.clip(pred_log + gamma_tx * beta_tx * pte_t[:, :, None], 0.0, 18.0)
+        if pc_tx.get("exclude_school", True):
+            pred_sch = pred_log[:, :, panel.school_idx].copy()
+            pred_log = pred_adj
+            pred_log[:, :, panel.school_idx] = pred_sch
+        else:
+            pred_log = pred_adj
+        print(f"[make_submission] Applied payday_tx_cal gamma={gamma_tx:g} beta={beta_tx:+.4f}")
+
     # Optional v13 nested SCHOOL mean-rank top-K routing
     if manifest.get("use_school_rank_route") and manifest.get("school_rank_cfg") is not None:
         rcfg = manifest["school_rank_cfg"]
@@ -234,6 +258,13 @@ def main() -> None:
         shift_t = float(sc["shift_test"])
         pred_log[:, sierra, panel.school_idx] = np.clip(pred_log[:, sierra, panel.school_idx] - shift_t, 0.0, 18.0)
         print(f"[make_submission] Applied Sierra SCHOOL seasonal cal shift={-shift_t:+.4f}")
+
+    # Optional v19 causal store open probability multiplier
+    if manifest.get("use_open_prob"):
+        from src.open_prob_v19 import predict_open_probability
+        op_p = predict_open_probability(panel, cutoff=1688, run_lengths=True)
+        pred_log = pred_log * op_p[:, :, None]
+        print(f"[make_submission] Applied causal predict_open_probability (min={float(op_p.min()):.4f})")
 
     # Optional v13 per-store log1p-space EB demand cap
     if manifest.get("use_eb_cap_log1p") and manifest.get("eb_cap_log1p_cfg") is not None:
@@ -349,6 +380,8 @@ def main() -> None:
         "use_school_spec": bool(manifest.get("use_school_spec", False)),
         "use_sierra_sch_cal": bool(manifest.get("use_sierra_sch_cal", False)),
         "use_meta_ridge": bool(manifest.get("use_meta_ridge", False)),
+        "use_payday_tx_cal": bool(manifest.get("use_payday_tx_cal", False)),
+        "use_open_prob": bool(manifest.get("use_open_prob", False)),
         "use_promo_split_ridge": bool(manifest.get("use_promo_split_ridge", False)),
         "use_fam_bias_cal": bool(manifest.get("use_fam_bias_cal", False)),
         "use_home_appl_eb_cap": bool(manifest.get("use_home_appl_eb_cap", False)),
