@@ -255,6 +255,7 @@ def main() -> None:
     parser.add_argument("--extra-dirs", type=str, default="", help="Comma-separated extra subdirs under data/processed/ (e.g. v21)")
     parser.add_argument("--version", type=str, default="v20", help="Manifest version tag")
     parser.add_argument("--school-max-rmsle", type=float, default=0.50105, help="Max F4_SCH allowed for SCHOOL routing")
+    parser.add_argument("--school-spec", type=str, default="v13/school_spec_v13.npz", help="Relative path under data/processed/ to school_spec .npz")
     parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v20.json"))
     parser.add_argument("--oof-out", type=str, default=str(V20_DIR / "oof_ensemble_v20.npy"))
     parser.add_argument("--quiet-models", action="store_true")
@@ -464,7 +465,7 @@ def main() -> None:
     best_joint_m, best_joint_key, best_joint_oof = pre_sch_m, _score_key_v15(pre_sch_m), pre_sch_oof
 
     sch_cands = [("no_route", pre_sch_oof, None, None, None, "panel_base")]
-    sch_path = V13_DIR / "school_spec_v13.npz"
+    sch_path = DATA_PROCESSED_DIR / args.school_spec
     if sch_path.is_file():
         sz = np.load(sch_path, allow_pickle=True)
         sch_oof_m = np.asarray(sz["oof_models"], dtype=np.float64)

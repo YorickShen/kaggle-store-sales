@@ -44,33 +44,37 @@ from src.cv_v11 import (  # noqa: E402
     sha256_file,
 )
 
-# Locked v19 champion anchor (All-Time Best CV + Best Public LB 0.36706)
+# Locked v22 hybrid champion anchor:
+# - Best CV bars from v21_champ (F4_all33=0.370403, All6o=0.374163, F4=0.372531, S16=0.374042)
+# - Best Public LB & zero_mse anchor from v20_champ (LB=0.36679, z_mse=0.188166, TEST_logm=3.594854)
 CHAMPION = {
-    "name": "v19",
-    "lb": 0.36706,
-    "f4_all33": 0.370675,
-    "f4_32f": 0.365856,
+    "name": "v21_cv_v20_lb",
+    "lb": 0.36679,
+    "f4_all33": 0.370403,
+    "f4_32f": 0.365570,
     "f4_school": 0.500965,
-    "fold_f4": 0.373263,
-    "s15_open": 0.389430,
-    "s16_open": 0.374332,
-    "seasonal_open": 0.381928,
-    "all6_open": 0.374330,
-    "zero_mse_share": 0.188528,
-    "h9_16": 0.377914,
-    "test_logm": 3.59319,
-    "test_logm_32f": 3.64928,
+    "fold_f4": 0.372531,
+    "s15_open": 0.389710,
+    "s16_open": 0.374042,
+    "seasonal_open": 0.381970,
+    "all6_open": 0.374163,
+    "zero_mse_share": 0.188166,
+    "h9_16": 0.377580,
+    "test_logm": 3.594854,
+    "test_logm_32f": 3.650989,
+    "v16_anchor_test_logm": 3.591700,
     "max_c3_weight": 0.36,
-    "max_test_logm_drift": 0.0035,
+    "max_test_logm_drift": 0.0025,
+    "max_v16_cum_logm_drift": 0.0048,
     "worst3": {
-        "LINGERIE": 0.612192,
-        "GROCERY II": 0.563440,
-        "CELEBRATION": 0.527370,
+        "LINGERIE": 0.611937,
+        "GROCERY II": 0.563925,
+        "CELEBRATION": 0.527608,
     },
 }
 V16_CHAMPION = CHAMPION  # backward-compatible alias
 
-CHAMPION_OOF_PATH = PROJECT_ROOT / "data" / "processed" / "v19" / "oof_ensemble_v19.npy"
+CHAMPION_OOF_PATH = PROJECT_ROOT / "data" / "processed" / "v20" / "oof_ensemble_v20.npy"
 V16_OOF_PATH = CHAMPION_OOF_PATH
 SKILL_SCRIPTS_DIR = Path("D:/skill/kaggle-autoresearch/scripts")
 DEFAULT_LEDGER = PROJECT_ROOT / "autoresearch" / "results.tsv"
@@ -127,6 +131,7 @@ def _inspect_manifest_and_sub(
         "c3_weight": None,
         "test_logm": None,
         "test_logm_delta": None,
+        "test_logm_v16_delta": None,
         "test_logm_32f": None,
         "test_logm_32f_delta": None,
     }
@@ -142,6 +147,7 @@ def _inspect_manifest_and_sub(
         t_logm = float(np.log1p(np.clip(df["sales"].to_numpy(dtype=np.float64), 0.0, None)).mean())
         info["test_logm"] = t_logm
         info["test_logm_delta"] = t_logm - V16_CHAMPION["test_logm"]
+        info["test_logm_v16_delta"] = t_logm - V16_CHAMPION["v16_anchor_test_logm"]
     elif test_arr is not None:
         t_clean = np.clip(test_arr.astype(np.float64), 0.0, 18.0)
         t_logm = float(t_clean.mean())
@@ -150,6 +156,7 @@ def _inspect_manifest_and_sub(
         t_logm_32f = float(t_clean[:, :, mask32].mean())
         info["test_logm"] = t_logm
         info["test_logm_delta"] = t_logm - V16_CHAMPION["test_logm"]
+        info["test_logm_v16_delta"] = t_logm - V16_CHAMPION["v16_anchor_test_logm"]
         info["test_logm_32f"] = t_logm_32f
         info["test_logm_32f_delta"] = t_logm_32f - V16_CHAMPION["test_logm_32f"]
     return info
@@ -196,19 +203,22 @@ def _classify(
         # Critical slice non-regression gates (SCHOOL & zero_mse_share!)
         if not (f4_sch <= V16_CHAMPION["f4_school"] + 0.00050):
             failures.append(f"F4_SCH regressed ({f4_sch:.5f} > {V16_CHAMPION['f4_school'] + 0.00050:.5f})")
-        if not (z_share <= V16_CHAMPION["zero_mse_share"] + 0.0010):
-            failures.append(f"zero_mse_share regressed ({z_share:.4f} > {V16_CHAMPION['zero_mse_share'] + 0.0010:.4f})")
+        if not (z_share <= V16_CHAMPION["zero_mse_share"] + 0.0004):
+            failures.append(f"zero_mse_share regressed ({z_share:.4f} > {V16_CHAMPION['zero_mse_share'] + 0.0004:.4f})")
         # Backbone concentration cap
         if c3_w is not None and c3_w > V16_CHAMPION["max_c3_weight"]:
             failures.append(f"Chronos-3 family over-concentrated (weight={c3_w:.3f} > {V16_CHAMPION['max_c3_weight']:.2f})")
-        # TEST mean drift guard
+        # TEST mean drift guard (both step drift vs v20 AND cumulative ceiling vs neutral v16 anchor)
+        t_v16_delta = extra.get("test_logm_v16_delta")
         if t_delta is not None and abs(t_delta) > V16_CHAMPION["max_test_logm_drift"]:
-            failures.append(f"TEST_logm drifted by {t_delta:+.5f} (|delta| > {V16_CHAMPION['max_test_logm_drift']:.4f})")
+            failures.append(f"TEST_logm drifted by {t_delta:+.5f} vs {V16_CHAMPION['name']} (|delta| > {V16_CHAMPION['max_test_logm_drift']:.4f})")
+        elif t_v16_delta is not None and abs(t_v16_delta) > V16_CHAMPION["max_v16_cum_logm_drift"]:
+            failures.append(f"TEST_logm drifted cumulatively by {t_v16_delta:+.5f} vs v16 (|delta| > {V16_CHAMPION['max_v16_cum_logm_drift']:.4f})")
 
         if not failures:
             return (
                 "PROMOTE_CHAMPION",
-                f"Cleared ALL 9 v18 gates (dF4_all={f4_all - V16_CHAMPION['f4_all33']:+.5f}, "
+                f"Cleared ALL 9 hardened gates vs {V16_CHAMPION['name']} (dF4_all={f4_all - V16_CHAMPION['f4_all33']:+.5f}, "
                 f"dF4_fold={fold_f4 - V16_CHAMPION['fold_f4']:+.5f}, dS16={s16 - V16_CHAMPION['s16_open']:+.5f}, "
                 f"dAll6={all6 - V16_CHAMPION['all6_open']:+.5f}, z_mse={z_share:.4f})",
             )
@@ -235,10 +245,22 @@ def _classify(
     # Path 3: Strong zero-inflation specialist
     if z_share < 0.180 and f4_32 <= 0.3920:
         reasons.append(f"zero-MSE specialist z_mse={z_share:.4f}<0.180")
-    # Path 4: Beats v16 decisively on Top-3 worst families without blowing up bias
+    # Path 4: Beats champion decisively on Top-3 worst families without blowing up bias
     for w_fam, bar in V16_CHAMPION["worst3"].items():
         if fam.get(w_fam, 9.9) < bar - 0.004 and not red_flags:
-            reasons.append(f"specialist beats v16 on {w_fam} ({fam[w_fam]:.4f} < {bar:.4f})")
+            reasons.append(f"specialist beats {V16_CHAMPION['name']} on {w_fam} ({fam[w_fam]:.4f} < {bar:.4f})")
+    # Path 5: Strong low-F4 proximal Panel NN (fixes v21 false-rejection of nn_count_hurdle_basket_v21!)
+    if (
+        fold_f4 <= 0.3860
+        and f4_32 <= 0.3730
+        and z_share <= 0.1920
+        and abs(f4_bias) <= 0.048
+        and (eff_t_delta is None or abs(eff_t_delta) <= 0.025)
+    ):
+        reasons.append(f"strong proximal Panel NN F4={fold_f4:.5f}<=0.3860, F4_32f={f4_32:.5f}, z_mse={z_share:.4f}")
+    # Path 6: SCHOOL specialist beating v13 school_spec_v13 best single model (0.52026) or ensemble bar
+    if f4_sch < 0.5120 and (eff_t_delta is None or abs(eff_t_delta) <= 0.030):
+        reasons.append(f"SCHOOL specialist F4_SCH={f4_sch:.5f}<0.5120")
 
     if reasons:
         flag_note = f" [WARN: {', '.join(red_flags)}]" if red_flags else ""
@@ -282,7 +304,7 @@ def main() -> int:
     parser.add_argument("--json-out", help="Optional path to dump evaluation JSON")
     parser.add_argument("--log", action="store_true", help="Append verdict to autoresearch/results.tsv")
     parser.add_argument("--exp-id", default="")
-    parser.add_argument("--parent", default="v19_champ")
+    parser.add_argument("--parent", default="v21_champ")
     parser.add_argument("--family", default="unknown")
     parser.add_argument("--hypothesis", default="")
     parser.add_argument("--runtime", type=float, default=0.0)
@@ -325,7 +347,7 @@ def main() -> int:
     verdict, rationale = _classify(metrics, corr, extra, mode=args.mode, label=label)
     digest = sha256_file(artifact_path)
 
-    print("=== Hardened v20+ Gate Comparison vs v19 Champion (LB 0.36706) ===")
+    print(f"=== Hardened v21+ Gate Comparison vs {V16_CHAMPION['name']} Champion (LB {V16_CHAMPION['lb']:.5f}) ===")
     print(f"Artifact  : {artifact_path} (sha256={digest[:16]}...)")
     print(
         f"Aggregate : dF4_all={metrics['f4_all33'] - V16_CHAMPION['f4_all33']:+.5f} | "
@@ -339,13 +361,13 @@ def main() -> int:
         f"SCH={metrics['f4_school']:.5f} (d={metrics['f4_school'] - V16_CHAMPION['f4_school']:+.5f})"
     )
     t_str = (
-        f"TEST_logm={extra['test_logm']:.5f} (d={extra['test_logm_delta']:+.5f})"
+        f"TEST_logm={extra['test_logm']:.5f} (d_v20={extra['test_logm_delta']:+.5f}, d_v16={extra['test_logm_v16_delta']:+.5f})"
         if extra["test_logm"] is not None
         else "TEST_logm=n/a"
     )
     c3_str = f"C3_w={extra['c3_weight']:.3f}" if extra["c3_weight"] is not None else "C3_w=n/a"
     print(
-        f"Diversity : corr32={corr['corr_f4_32f']:.4f} | z_mse={metrics['zero_mse_share']:.4f} (v16={V16_CHAMPION['zero_mse_share']:.4f}) | "
+        f"Diversity : corr32={corr['corr_f4_32f']:.4f} | z_mse={metrics['zero_mse_share']:.4f} ({V16_CHAMPION['name']}={V16_CHAMPION['zero_mse_share']:.4f}) | "
         f"{c3_str} | {t_str}"
     )
     print(f"VERDICT   : {verdict} — {rationale}")

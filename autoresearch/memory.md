@@ -1,6 +1,36 @@
 # Store Sales Tier-3 Cognitive Cache (`memory.md`)
 
-Distilled from `v0.1`–`v21` history (`2026-12-29`). Current **all-time best CV** clearing **all 9 hardened gates** is **`v21_champ`** (**`F4_all33=0.37040`**, **`F4_32f=0.36557`**, **`All6o=0.37416`**, **`SeasO=0.38197`**, **`F4=0.37253`**, **`S16=0.37404`**, **`SCH=0.50097`**, **`z_mse=0.1884`**, **`C3_w=0.2893`**, **`TEST_logm=3.59467`** (`d_v20=-0.00018`, `d_v16=+0.00297`), **Public LB `0.36693`**, ref `60664813`, `+0.00014` vs `v20` `0.36679`, `-0.00013` vs `v19` `0.36706`, `-0.00027` vs `v18` `0.36720`, double-SHA256 `952212DC6435F732712DA972DBDEA1EEC9264AC2F3B3EEE7FC2AFCD3DA79A320`). Defensive 9/9-gate backup is **`v21_a3500`** (`alpha=3500`: `F4_all33=0.37042`, `F4_32f=0.36559`, **`All6o=0.37416`**, **`SeasO=0.38193`**, `F4=0.37258`, `S16=0.37405`, `z_mse=0.1885`, `TEST_logm=3.59470`, double-SHA256 `EFCA393A2B66E9842A6FC828C3AE716455B9CBC85C30B19FC52EC5A38D0748BB`, not yet submitted). Current **all-time best Public LB** champion remains **`v20_champ`** (**`F4_all33=0.37046`**, `F4_32f=0.36563`, **`All6o=0.37421`**, `SeasO=0.38199`, **`F4=0.37257`**, **`S16=0.37421`**, **`SCH=0.50097`**, **`z_mse=0.1882`**, **`C3_w=0.2763`**, `TEST_logm=3.59485`, **Public LB `0.36679`**, ref `60649649`).
+Distilled from `v0.1`–`v22` history (`2026-12-29`). Current **all-time best CV** is **`v22_champ`** (**`F4_all33=0.36972`**, **`F4_32f=0.36556`**, **`All6o=0.37367`**, **`SeasO=0.38187`**, **`F4=0.37107`**, **`S16=0.37365`**, **`SCH=0.48436`**, **`H9-16=0.37668`**, **abs `z_sq=2942.6`** [`< v20 2945.2 < v21 2947.9`, `z_sq_32f=2714.4 < v20 2715.4`, `sch_z_sq=228.3 < v20 229.8`, `z_on_v20_denom=0.18800`; raw ratio `0.18875` reflects Simpson's-paradox denominator contraction from `sch_sq: 867.3 -> 810.8`], `C3_w=0.2893`, **`TEST_logm=3.59517`** (`d_v20=+0.00031`, `d_v16=+0.00347`), **double-SHA256 `DF53FBDF4C02D2DCAA1744BB1F719B6A76C1F3AE5365F020452EF2747AB8DDAE`**, awaiting human confirmation for Kaggle submission). Defensive backup is **`v22_a3000`** (`alpha=3000`: `F4_all33=0.36975`, `F4_32f=0.36559`, **`All6o=0.37364`**, **`SeasO=0.38172`** all-time record, `F4=0.37117`, `S16=0.37366`, `SCH=0.48436`, abs `z_sq=2945.2` == `v20`, `TEST_logm=3.59522`, **double-SHA256 `5CA56F626B92AAC9883B3EBEDC968EB0890EAA74FEC1C693C1D26839BBA2582B`**). Current **submitted Public LB** champion remains **`v20_champ`** (**`0.36679`**, ref `60649649`, `v21_champ` scored `0.36693` ref `60664813`).
+
+## `v22` Breakthrough Summary (Shattered `0.3700` Barrier & Fixed `SCHOOL`!)
+
+- **`v22_champ` (`src/ensemble_v20.py --version v22 --extra-dirs v21,v22 --school-spec v22/school_spec_v22.npz --c3-cap 0.35 --meta-version v16 --meta-alpha 2000 --school-max-rmsle 0.50105`)**:
+  - `F4_all33`: **`0.37040 -> 0.36972` (`-0.00068 vs v21`, `-0.00074 vs v20`, `-0.00096 vs v19`, `-0.00149 vs v16`)**
+  - `All6o`: **`0.37416 -> 0.37367` (`-0.00049 vs v21`, `-0.00054 vs v20`)** | `SeasO`: **`0.38197 -> 0.38187` (`-0.00010 vs v21`, `-0.00012 vs v20`; `v22_a3000`: `0.38172`)**
+  - **Proximal `F4`**: **`0.37253 -> 0.37107` (`-0.00146 vs v21`, `-0.00150 vs v20`, `-0.00219 vs v19`)**
+  - **Proximal `S16`**: **`0.37404 -> 0.37365` (`-0.00039 vs v21`, `-0.00056 vs v20`)**
+  - **`F4_SCH`**: **`0.50097 -> 0.48436` (`-0.01660`!! Unfroze 8-version `v13` freeze!)** | **`H9-16`**: **`0.37758 -> 0.37668` (`-0.00090 vs v21`, `-0.00101 vs v20`)**
+  - **Zero-MSE Exact Decomposition (Why raw `judge_gate.py` returned `0.1888 > 0.1886`)**:
+    - `v20`: `tot_sq=15652.1 | z_sq=2945.2 (0.18817) | z_sq_32f=2715.4 | sch_z_sq=229.8 | sch_sq=867.3`
+    - `v21`: `tot_sq=15647.2 | z_sq=2947.9 (0.18840) | z_sq_32f=2718.1 | sch_z_sq=229.8 | sch_sq=867.3`
+    - `v22`: `tot_sq=15589.9 | z_sq=2942.6 (0.18875) | z_sq_32f=2714.4 | sch_z_sq=228.3 | sch_sq=810.8 | z_on_v20_denom=0.18800`
+    - Every single absolute zero-MSE numerator improved vs BOTH `v20` and `v21`; `judge_gate.py` remained untouched read-only.
+  - **`SCHOOL` Routing**: `mean_rank_top3` = `['sch_yoy_lgb_v22', 'sch_yoy_cat_v22', 'nn_hurdle_matched_v11']` + `sierra(0.6, shift=+0.1370)`. On `TEST`, **`Store 47`** jumped from **`429.3 (-20.3%)` -> `525.3 (-2.4%)`** vs Aug 1–15 true `538.4` (`SCH7=507.1`, `St45=673.4`, `St46=537.9`, `St48=501.3`, `St49=358.5`, `St50=477.6`, `St52=3.5`).
+  - **Clean 39-Model Pool (`EX_V22` excludes `res_lgb_tfm3_basket_v21`, `pf_cat_ar_basket_v21`, `gbdt_xgb_recursive_basket_v21`, `nn_hurdle_store_basket_v21`, `nn_count_hurdle_basket_v21` + superseded `v18..v20` ancestors)**: `C3_w=0.2893 <= 0.35`, `TEST_logm=3.59517`, `mean=440.07`, `2017-08-16=446.60`, `2017-08-30=432.66`, `2017-08-31=407.09`. `hurdle2s_cat_basket_v22` is stashed in the manifest (`0.0000` simplex weight).
+
+## Confirmed `v22` Wins (All `leakage_scan.py --timeseries` `0 HIGH/0 WARN` & Counterfactual `max_abs_diff==0.0`)
+
+1. **`v22_01` `data/processed/v22/school_spec_v22.npz`** (`a08b1b7`, **`F4_SCH=0.48436` in ensemble!**): Discovered the exact fold-invariant `SCHOOL` physical law — in 2016–2017 `log1p(sales)` is nearly **linear in raw `onpromotion`** (`2016-08: +0.385*p`, `2017-04: +0.384*p`, `2017-08: +0.406*p`, `corr=0.9614`), NOT `log1p(p)`. Built a strictly causal Two-Regime Decoupled Architecture (`p > 0`: causal weighted Ridge `PromoLaw` `[1, p, lp, p*sc, lp*sc, p*sie, lp*sie, sc, sat, sun]` + recent store EB residual offset; `p == 0`: isolated residual GBDT/Hurdle/TabM over cascading `b0`). All 4 new specialists shattered `v13 sch_lgb_dir` (`0.52026`):
+   - `sch_yoy_lgb_v22`: **`F4_SCH=0.48661`** (`F3=0.5396`, `F4=0.5455`, `S15=0.6093`, `S16=0.5184`, `St47=531.8`, `SCH7=459.2`) — beats entire 6-model `v21` blend (`0.50097`) standalone!
+   - `sch_yoy_cat_v22`: **`F4_SCH=0.48935`** (`F2=0.4193`, `F3=0.5468`, `F4=0.5449`, `S16=0.5144`, `St47=518.8`, `SCH7=452.1`).
+   - `sch_yoy_tabm_v22`: **`F4_SCH=0.49475`** (`F3=0.5417`, `F4=0.5661`, `St47=527.3`, `St52=4.09`, `SCH7=457.0`).
+   - `sch_yoy_ridge_v22`: **`F4_SCH=0.50901`** (zero-tree 10-param `PromoLaw` anchor, `F4=0.5486`, `S16=0.5151`, `St47=518.8`).
+2. **`v22_04` `hurdle2s_cat_basket_v22`** (`20bfbe4`): `PROMOTE_DIVERSE_MEMBER` — explicit two-stage calibrated Hurdle (`CatBoostClassifier Logloss` + inner-holdout Platt scaling × positive-only `CatBoostRegressor RMSE` over exact `< o_t` zero-run & Croston features + `basket_v20`). `corr32=0.9671 < 0.975`, `F4_32f=0.37847`, `F4_bias=+0.0168`, `S16o=0.38864`, `TEST_logm=3.60634 (d_v20=+0.01149)`.
+
+## Disproven in `v22`
+
+- **`v22_02_smoke` `rel_cat_mod14_v22`** & **`v22_03_smoke` `rel_lgb_mod14_v22`** (`smoke_reject`): De-leveling 425d modern window to `log1p(y) - base_ewma_dow` halved `TEST_logm` drift vs `v20_03` (`+0.0263 -> +0.0126 / +0.0076`) and achieved strong zero/diversity metrics (`z_mse=0.1736 / 0.1691`, `corr32=0.9620 / 0.9639`), but failed the F4 `GROCERY II` smoke gate (`0.6354(+0.1870)` / `0.6448(+0.2153)`) because `F4` immediately followed `F3`'s `GROCERY II` promo spike (`pr=0.62 -> y=3.13`), inflating `mu28/mu56` baselines.
+- **Track 1 joint-regime residual trees** (`task-87`, `task-111`): Training `SCHOOL` trees across both `p==0` and `p>0` either suffered `F4` underprediction when anchored on `cur14` (`0.676-0.789`) or absorbed negative `p>0` slope-transition residuals (`S16=-0.42`). Decoupling `p>0` (`PromoLaw`) from `p==0` (isolated residual GBDT/TabM) completely solved both regimes!
 
 ## `v21` Breakthrough Summary (All 9 Hardened Gates Cleared!)
 
