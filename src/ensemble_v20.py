@@ -1,0 +1,616 @@
+"""Track E (v20): Orthogonal Multi-Paradigm Backbone-Capped (C3 <= 35%) Meta-Stacker.
+
+Extends `src/ensemble_v19.py` cleanly without modifying v11..v19 artifacts:
+  1. Loads clean 34-model `v19_champ` pool (excluding `res_lgb_tfm3_zgate_v19,pf_xgb_ar_v19`)
+     + all promoted `v20` `.npz` artifacts in `data/processed/v20/` (skipping `_ckpt_*`, `oof_*`, `feats_*`).
+  2. Enforces Amazon Chronos-3 family linear cap (`sum(w[c3_mask]) <= c3_cap`, default `0.35`).
+  3. Stage 1: Global Simplex (plus Horizon-Band & 3-Cluster Strongly-Shrunk Simplex checks
+     under strict non-regression).
+  4. Stage 2: Nested active-pruned Meta-Ridge (`v16` by default, or `auto`).
+  5. Stage 3: Strictly nested `payday_tx_cal(gamma in {0.2, 0.3})`.
+  6. Stage 4: Protected Joint SCHOOL top-6 simplex (`F4_SCH <= 0.50105`, non-TSFM,
+     `v13/school_spec_v13.npz`) x cross-seasonal Sierra calibration (`0.4, 0.6`) +
+     causal `predict_open_probability` + CV-gated `eb_cap_ha_log1p`.
+
+Run:
+  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.ensemble_v20 --out reports/ensemble_summary_v20.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import warnings
+from pathlib import Path
+
+warnings.filterwarnings("ignore")
+
+import numpy as np
+
+if __package__ is None or __package__ == "":
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.cv_v11 import (
+    ALL_FOLDS_AND_TEST,
+    DATA_PROCESSED_DIR,
+    FOLDS_V11,
+    HORIZON,
+    N_FAMILIES,
+    N_STORES,
+    REPORTS_DIR,
+    evaluate_oof_v11,
+    get_fold_ground_truth,
+    load_model_preds,
+    load_panel_v11,
+    sha256_file,
+)
+from src.ensemble_v13 import (
+    HORIZON_BANDS,
+    V13_DIR,
+    _cross_seasonal_sierra_school_cal,
+    _fit_school_mean_rank_route,
+    _fit_school_specialist_blend,
+    apply_eb_cap_log1p,
+    build_meta_context_v13,
+    build_meta_matrix,
+)
+from src.ensemble_v15 import (
+    _eval_32f_v15,
+    _fit_school_top6_simplex,
+    _score_key_v15,
+)
+from src.ensemble_v16 import build_meta_context_v16, build_meta_matrix_v16
+from src.ensemble_v18 import (
+    _nested_capped_global_simplex,
+    _nested_capped_horizon_simplex,
+    _run_capped_pruned_cond_ridge_lofo,
+    fit_capped_simplex_weights,
+)
+from src.ensemble_v19 import (
+    _load_candidates_v19,
+    _nested_capped_cluster_simplex,
+    _nested_payday_tx_cal,
+)
+from src.features_basket_v20 import compute_causal_basket_promos
+from src.features_v12 import load_promos_v12
+from src.features_v14 import compute_payday_clock_tx_te
+from src.open_prob_v19 import predict_open_probability
+
+V20_DIR = DATA_PROCESSED_DIR / "v20"
+
+# Locked v19_champ anchor (All-Time Best CV + Best Public LB 0.36706)
+V19_ANCHOR = {
+    "f4_all33": 0.370675,
+    "f4_32f": 0.365856,
+    "all6_open": 0.374330,
+    "fold_f4": 0.373263,
+    "s15_open": 0.389430,
+    "s16_open": 0.374332,
+    "f4_school": 0.500965,
+    "zero_mse_share": 0.188528,
+    "seasonal_open": 0.381928,
+    "h9_16": 0.377914,
+}
+
+# Clean v19_champ excluded models (do not re-enter by default)
+V19_CHAMP_DEFAULT_EXCLUDE = frozenset({"res_lgb_tfm3_zgate_v19", "pf_xgb_ar_v19"})
+
+
+def build_meta_context_v20(panel) -> dict[str, dict[str, np.ndarray]]:
+    """Extend v16 meta context with strictly causal `basket_surge` (`store_lp_delta14`)."""
+    ctx = build_meta_context_v16(panel)
+    for fs in ALL_FOLDS_AND_TEST:
+        pr = load_promos_v12(panel, fs.name)
+        b = compute_causal_basket_promos(panel, pr, fs.cutoff)[fs.val_start : fs.val_end + 1, :, 18]
+        ctx[fs.name]["basket_surge"] = np.clip(b, -2.0, 2.0).astype(np.float64)[:, :, None]  # (16, 54, 1)
+    return ctx
+
+
+def build_meta_matrix_v20(preds_fold: np.ndarray, p0_fold: np.ndarray, c_fold: dict[str, np.ndarray]) -> np.ndarray:
+    """`v16` meta-matrix + `diff * basket_surge` -> `(16*54*33, 7*M + 4)`."""
+    base = build_meta_matrix_v16(preds_fold, p0_fold, c_fold)
+    M = preds_fold.shape[0]
+    diff = preds_fold - p0_fold[None]
+    bs = c_fold["basket_surge"][None]  # (1, 16, 54, 1)
+    extra = (diff * bs).reshape(M, -1).T.astype(np.float64)
+    return np.concatenate([base, extra], axis=1)
+
+
+def _run_capped_pruned_cond_ridge_lofo_v20(
+    oof_stack,
+    p0_oof,
+    y_log,
+    opened,
+    meta_ctx,
+    c3_mask: np.ndarray,
+    c3_cap: float,
+    alpha: float,
+    fam_mask: np.ndarray,
+    meta_version: str = "v20",
+    min_weight: float = 0.002,
+):
+    if meta_version in ("v13", "v16"):
+        return _run_capped_pruned_cond_ridge_lofo(
+            oof_stack, p0_oof, y_log, opened, meta_ctx, c3_mask, c3_cap,
+            alpha=alpha, fam_mask=fam_mask, meta_version=meta_version, min_weight=min_weight,
+        )
+    M = oof_stack.shape[0]
+    op3 = np.broadcast_to(opened[:, :, :, None], y_log.shape) & fam_mask[None, None, None, :]
+    out = p0_oof.copy().astype(np.float64)
+    for held in range(len(FOLDS_V11)):
+        tr = [k for k in range(len(FOLDS_V11)) if k != held]
+        mg = op3[tr]
+        Xg_s = np.stack([oof_stack[i, tr][mg] for i in range(M)], axis=1)
+        wg_tr = fit_capped_simplex_weights(Xg_s, y_log[tr][mg], c3_mask, c3_cap=c3_cap, reg=1e-4)
+        act_tr = [i for i in range(M) if wg_tr[i] > min_weight]
+        if len(act_tr) < 2:
+            act_tr = list(np.argsort(wg_tr)[-min(4, M):])
+        sub = oof_stack[act_tr]
+        X_tr_l, r_tr_l = [], []
+        for k in tr:
+            fk = FOLDS_V11[k]
+            Xk = build_meta_matrix_v20(sub[:, k], p0_oof[k], meta_ctx[fk.name])
+            mk = op3[k].ravel()
+            X_tr_l.append(Xk[mk])
+            r_tr_l.append((y_log[k] - p0_oof[k]).ravel()[mk])
+        Xtr = np.concatenate(X_tr_l, axis=0)
+        rtr = np.concatenate(r_tr_l, axis=0)
+        mu = Xtr.mean(axis=0)
+        sd = np.maximum(Xtr.std(axis=0), 1e-6)
+        Xs = (Xtr - mu) / sd
+        beta = np.linalg.solve(Xs.T @ Xs + alpha * np.eye(Xs.shape[1]), Xs.T @ rtr)
+        fh = FOLDS_V11[held]
+        Xev = (build_meta_matrix_v20(sub[:, held], p0_oof[held], meta_ctx[fh.name]) - mu) / sd
+        pred_h = np.clip(p0_oof[held].ravel() + (Xev @ beta), 0.0, 18.0).reshape(HORIZON, N_STORES, N_FAMILIES)
+        for fi in range(N_FAMILIES):
+            if fam_mask[fi]:
+                out[held, :, :, fi] = pred_h[:, :, fi]
+
+    Xga = np.stack([oof_stack[i][op3] for i in range(M)], axis=1)
+    wga = fit_capped_simplex_weights(Xga, y_log[op3], c3_mask, c3_cap=c3_cap, reg=1e-4)
+    act_all = [i for i in range(M) if wga[i] > min_weight]
+    if len(act_all) < 2:
+        act_all = list(np.argsort(wga)[-min(4, M):])
+    sub_a = oof_stack[act_all]
+    X_a_l, r_a_l = [], []
+    for k in range(len(FOLDS_V11)):
+        fk = FOLDS_V11[k]
+        Xk = build_meta_matrix_v20(sub_a[:, k], p0_oof[k], meta_ctx[fk.name])
+        mk = op3[k].ravel()
+        X_a_l.append(Xk[mk])
+        r_a_l.append((y_log[k] - p0_oof[k]).ravel()[mk])
+    Xa = np.concatenate(X_a_l, axis=0)
+    ra = np.concatenate(r_a_l, axis=0)
+    mu_a = Xa.mean(axis=0)
+    sd_a = np.maximum(Xa.std(axis=0), 1e-6)
+    Xsa = (Xa - mu_a) / sd_a
+    beta_a = np.linalg.solve(Xsa.T @ Xsa + alpha * np.eye(Xsa.shape[1]), Xsa.T @ ra)
+    cfg = {
+        "alpha": float(alpha),
+        "meta_version": "v20",
+        "min_weight": float(min_weight),
+        "active_indices": [int(i) for i in act_all],
+        "exclude_school": True,
+        "mu": mu_a.tolist(),
+        "sd": sd_a.tolist(),
+        "beta": beta_a.tolist(),
+    }
+    return out.astype(np.float32), cfg
+
+
+def _load_candidates_v20(exclude: set[str] | None = None):
+    excl = set(exclude or set()) | set(V19_CHAMP_DEFAULT_EXCLUDE)
+    names, paths, oofs, tests = [], {}, [], []
+
+    # 1. All promoted v20 artifacts first
+    if V20_DIR.is_dir():
+        for p in sorted(V20_DIR.glob("*.npz")):
+            stem = p.stem
+            if stem.startswith(("_ckpt_", "oof_", "feats_", "tfm", "school_spec_")):
+                continue
+            if stem in excl or stem in paths:
+                continue
+            oof_m, test_m, _ = load_model_preds(stem, in_dir=V20_DIR)
+            names.append(stem)
+            paths[stem] = p
+            oofs.append(oof_m)
+            tests.append(test_m)
+
+    # 2. Clean 34-model v19_champ pool
+    n19, p19, o19, t19 = _load_candidates_v19(exclude=excl)
+    for nm, p, o, t in zip(n19, [p19[k] for k in n19], o19, t19):
+        if nm in paths:
+            continue
+        names.append(nm)
+        paths[nm] = p
+        oofs.append(o)
+        tests.append(t)
+    return names, paths, oofs, tests
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--c3-cap", type=float, default=0.35)
+    parser.add_argument("--exclude", type=str, default="")
+    parser.add_argument("--meta-version", choices=["auto", "v13", "v16", "v20"], default="auto")
+    parser.add_argument("--meta-alpha", type=float, default=0.0, help="Optional fixed Meta-Ridge alpha (0=auto sweep)")
+    parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v20.json"))
+    parser.add_argument("--oof-out", type=str, default=str(V20_DIR / "oof_ensemble_v20.npy"))
+    parser.add_argument("--quiet-models", action="store_true")
+    args = parser.parse_args()
+
+    V20_DIR.mkdir(parents=True, exist_ok=True)
+    excl = {s.strip() for s in args.exclude.split(",") if s.strip()}
+
+    panel = load_panel_v11(verify_dates=True)
+    y_log, y_raw, opened = get_fold_ground_truth(panel)
+    for f in FOLDS_V11:
+        warm = panel.opened[: f.cutoff].any(axis=0)
+        opened[f.index] = opened[f.index] & warm[None, :]
+
+    names, paths, oofs, tests = _load_candidates_v20(exclude=excl)
+    c3_mask = np.array([("chronos3" in n) or ("_c3_" in n) for n in names], dtype=bool)
+    v20_list = [n for n in names if n.endswith("_v20")]
+    print(f"Loaded {len(names)} candidates ({len(v20_list)} new v20, C3-family={int(c3_mask.sum())}, cap={args.c3_cap:.2f}):", flush=True)
+    print(f"  v20: {v20_list}\n", flush=True)
+
+    hashes = {nm: sha256_file(paths[nm]) for nm in names}
+    rel_paths = {nm: str(paths[nm].relative_to(DATA_PROCESSED_DIR)).replace("\\", "/") for nm in names}
+
+    per_model = {}
+    for nm, om in zip(names, oofs):
+        per_model[nm] = evaluate_oof_v11(om, panel, label=nm, verbose=(nm.endswith("_v20") and not args.quiet_models))
+
+    oof_stack = np.stack(oofs, axis=0).astype(np.float64)
+    test_stack = np.stack(tests, axis=0).astype(np.float64)
+    res = np.stack([(oof_stack[i, :4] - y_log[:4]).ravel() for i in range(len(names))], axis=0)
+    corr = np.corrcoef(res)
+
+    m32 = np.ones(N_FAMILIES, dtype=bool)
+    m32[panel.school_idx] = False
+
+    print(f"\n================ v20 STAGE 1: SIMPLEX COMPARISON (C3 <= {args.c3_cap:.2f}) ================")
+    g_oof, g_w = _nested_capped_global_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg=1e-4, fam_mask=m32)
+    m_g = evaluate_oof_v11(g_oof, panel, label="v20_global_simplex_32f")
+    best_32 = _eval_32f_v15(g_oof, y_log, opened, panel.school_idx)
+    c3_sum = float(g_w[c3_mask].sum())
+    print(f"  [32f] F4={best_32['f4_32f']:.5f} Seas={best_32['seas_32f']:.5f} All6={best_32['all6_32f']:.5f} | C3_w={c3_sum:.4f}")
+    print("  Global 32f weights (> 0.003):")
+    for n, w in sorted(zip(names, g_w), key=lambda kv: kv[1], reverse=True):
+        if w > 0.003:
+            tag = " [C3]" if (("chronos3" in n) or ("_c3_" in n)) else (" [NEW]" if n.endswith("_v20") else "")
+            print(f"    {n:34s}: {w:.4f}{tag}")
+
+    best = {
+        "mode": "global_simplex",
+        "reg_h": None,
+        "reg_c": None,
+        "global_weights": g_w,
+        "horizon_weights": None,
+        "cluster_weights": None,
+        "cluster_ids": None,
+        "oof": g_oof,
+        "metrics": m_g,
+    }
+
+    for reg_h in (0.15, 0.5):
+        h_oof, h_wg, h_wh = _nested_capped_horizon_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg_h=reg_h, fam_mask=m32)
+        m_h = evaluate_oof_v11(h_oof, panel, label=f"v20_horizon_simplex_reg={reg_h:g}")
+        s32 = _eval_32f_v15(h_oof, y_log, opened, panel.school_idx)
+        print(f"  [32f] F4={s32['f4_32f']:.5f} Seas={s32['seas_32f']:.5f} All6={s32['all6_32f']:.5f} | foldF4={m_h['folds_open']['F4']:.5f} S16={m_h['s16_open']:.5f}")
+        if (
+            s32["score_32f"] < best_32["score_32f"] - 1e-5
+            and s32["f4_32f"] <= best_32["f4_32f"] + 1e-5
+            and s32["all6_32f"] <= best_32["all6_32f"] + 1e-5
+            and m_h["folds_open"]["F4"] <= m_g["folds_open"]["F4"] + 5e-5
+            and m_h["s16_open"] <= m_g["s16_open"] + 5e-5
+        ):
+            best_32 = s32
+            best = {
+                "mode": "horizon_simplex",
+                "reg_h": reg_h,
+                "reg_c": None,
+                "global_weights": h_wg,
+                "horizon_weights": h_wh,
+                "cluster_weights": None,
+                "cluster_ids": None,
+                "oof": h_oof,
+                "metrics": m_h,
+            }
+
+    g_32 = _eval_32f_v15(g_oof, y_log, opened, panel.school_idx)
+    for reg_c in (0.5, 1.0, 2.0):
+        c_oof, c_wg, c_cw, c_ids = _nested_capped_cluster_simplex(
+            oof_stack, y_log, y_raw, opened, c3_mask, panel.school_idx, c3_cap=args.c3_cap, reg_c=reg_c
+        )
+        m_c = evaluate_oof_v11(c_oof, panel, label=f"v20_cluster3_simplex_reg={reg_c:g}")
+        s32 = _eval_32f_v15(c_oof, y_log, opened, panel.school_idx)
+        print(f"  [32f] F4={s32['f4_32f']:.5f} Seas={s32['seas_32f']:.5f} All6={s32['all6_32f']:.5f} | foldF4={m_c['folds_open']['F4']:.5f} S16={m_c['s16_open']:.5f}")
+        if (
+            s32["f4_32f"] < g_32["f4_32f"] - 1e-5
+            and s32["all6_32f"] < g_32["all6_32f"] - 1e-5
+            and s32["score_32f"] < best_32["score_32f"] - 1e-5
+            and m_c["folds_open"]["F4"] <= m_g["folds_open"]["F4"] + 5e-5
+            and m_c["s16_open"] <= m_g["s16_open"] + 5e-5
+        ):
+            best_32 = s32
+            best = {
+                "mode": "cluster_simplex",
+                "reg_h": None,
+                "reg_c": reg_c,
+                "global_weights": c_wg,
+                "horizon_weights": None,
+                "cluster_weights": c_cw,
+                "cluster_ids": c_ids,
+                "oof": c_oof,
+                "metrics": m_c,
+            }
+            print(f"  -> KEPT cluster_simplex reg_c={reg_c:g}")
+
+    # Stage 2: Nested active-pruned Meta-Ridge
+    print(f"\n================ v20 STAGE 2: NESTED ACTIVE-PRUNED META-RIDGE ================")
+    use_meta_ridge = False
+    meta_ridge_cfg = None
+    p0_oof = best["oof"]
+    pre_mr_32 = _eval_32f_v15(p0_oof, y_log, opened, panel.school_idx)
+    best_mr_score = 0.60 * pre_mr_32["f4_32f"] + 0.40 * pre_mr_32["all6_32f"]
+    if args.meta_version == "auto":
+        mv_list = (
+            ("v16", build_meta_context_v16(panel)),
+            ("v20", build_meta_context_v20(panel)),
+        )
+    elif args.meta_version == "v20":
+        mv_list = (("v20", build_meta_context_v20(panel)),)
+    elif args.meta_version == "v16":
+        mv_list = (("v16", build_meta_context_v16(panel)),)
+    else:
+        mv_list = (("v13", build_meta_context_v13(panel)),)
+
+    alphas_sweep = (float(args.meta_alpha),) if args.meta_alpha > 0.0 else (2000.0, 3500.0, 5000.0, 8000.0, 12000.0)
+    for mv, mctx in mv_list:
+        for alpha in alphas_sweep:
+            mr_oof, mr_cfg = _run_capped_pruned_cond_ridge_lofo_v20(
+                oof_stack, p0_oof.astype(np.float64), y_log, opened, mctx, c3_mask, args.c3_cap,
+                alpha=alpha, fam_mask=m32, meta_version=mv, min_weight=0.002,
+            )
+            m_mr = evaluate_oof_v11(mr_oof, panel, label=f"pruned_ridge_{mv}_alpha={alpha:g}")
+            s32 = _eval_32f_v15(mr_oof, y_log, opened, panel.school_idx)
+            score_mr = 0.60 * s32["f4_32f"] + 0.40 * s32["all6_32f"]
+            print(
+                f"  [32f] F4={s32['f4_32f']:.5f} Seas={s32['seas_32f']:.5f} All6={s32['all6_32f']:.5f} score={score_mr:.5f} "
+                f"(act={len(mr_cfg['active_indices'])}, foldF4={m_mr['folds_open']['F4']:.5f}, S16={m_mr['s16_open']:.5f}, z={m_mr['zero_mse_share']:.4f})"
+            )
+            prox_ok = m_mr["zero_mse_share"] <= V19_ANCHOR["zero_mse_share"] + 0.0045
+            if (
+                prox_ok
+                and s32["f4_32f"] < pre_mr_32["f4_32f"] - 3e-5
+                and s32["all6_32f"] < pre_mr_32["all6_32f"] - 3e-5
+                and s32["seas_32f"] <= pre_mr_32["seas_32f"] + 1e-4
+                and score_mr < best_mr_score
+            ):
+                use_meta_ridge, meta_ridge_cfg = True, mr_cfg
+                best_mr_score = score_mr
+                best["oof"], best["metrics"] = mr_oof, m_mr
+                print(f"  -> KEPT pruned_ridge_{mv} alpha={alpha:g}")
+
+    # Stage 3: Nested payday-clock traffic micro-calibration
+    print(f"\n================ v20 STAGE 3: NESTED MICRO-CALIBRATIONS ================")
+    pte_by_fold = {
+        f.name: compute_payday_clock_tx_te(panel, cutoff=f.cutoff)[f.val_start : f.val_end + 1]
+        for f in FOLDS_V11
+    }
+    use_payday_tx_cal = False
+    payday_tx_cfg = None
+    pre_tx_oof = best["oof"]
+    pre_tx_m = evaluate_oof_v11(pre_tx_oof, panel, verbose=False)
+    pre_tx_32 = _eval_32f_v15(pre_tx_oof, y_log, opened, panel.school_idx)
+    best_tx_32 = pre_tx_32
+    for gamma in (0.2, 0.3):
+        tx_oof, beta_all = _nested_payday_tx_cal(pre_tx_oof, y_log, opened, pte_by_fold, panel.school_idx, gamma=gamma)
+        m_tx = evaluate_oof_v11(tx_oof, panel, label=f"payday_tx_cal_gamma={gamma:g}")
+        s32 = _eval_32f_v15(tx_oof, y_log, opened, panel.school_idx)
+        print(
+            f"  [tx_cal] gamma={gamma:g} beta={beta_all:+.4f} "
+            f"dF4_32f={s32['f4_32f']-pre_tx_32['f4_32f']:+.5f} dAll6_32f={s32['all6_32f']-pre_tx_32['all6_32f']:+.5f} "
+            f"dfoldF4={m_tx['folds_open']['F4']-pre_tx_m['folds_open']['F4']:+.5f} dS16={m_tx['s16_open']-pre_tx_m['s16_open']:+.5f}"
+        )
+        if (
+            s32["f4_32f"] < best_tx_32["f4_32f"] - 1e-6
+            and s32["all6_32f"] < best_tx_32["all6_32f"] - 1e-6
+            and m_tx["folds_open"]["F4"] < pre_tx_m["folds_open"]["F4"] - 1e-6
+            and m_tx["s16_open"] <= pre_tx_m["s16_open"] + 1e-6
+        ):
+            use_payday_tx_cal = True
+            payday_tx_cfg = {"gamma": float(gamma), "beta": float(beta_all), "exclude_school": True}
+            best_tx_32 = s32
+            best["oof"], best["metrics"] = tx_oof, m_tx
+            print(f"  -> KEPT payday_tx_cal gamma={gamma:g}")
+
+    # Stage 4: Joint SCHOOL Routing x Cross-Seasonal Sierra Calibration (protect F4_SCH <= 0.50105!)
+    use_school_spec = False
+    school_spec_cfg = None
+    use_school_rank_route = False
+    school_rank_cfg = None
+    use_school_top6_simplex = False
+    school_top6_cfg = None
+    use_sierra_sch_cal = False
+    sierra_sch_cfg = None
+    pre_sch_oof = best["oof"]
+    pre_sch_m = evaluate_oof_v11(pre_sch_oof, panel, verbose=False)
+    best_joint_m, best_joint_key, best_joint_oof = pre_sch_m, _score_key_v15(pre_sch_m), pre_sch_oof
+
+    sch_cands = [("no_route", pre_sch_oof, None, None, None, "panel_base")]
+    sch_path = V13_DIR / "school_spec_v13.npz"
+    if sch_path.is_file():
+        sz = np.load(sch_path, allow_pickle=True)
+        sch_oof_m = np.asarray(sz["oof_models"], dtype=np.float64)
+        sch_test_m = np.asarray(sz["test_models"], dtype=np.float64)
+        sch_names = [str(x) for x in sz["model_names"]]
+        sch_rel = str(sch_path.relative_to(DATA_PROCESSED_DIR)).replace("\\", "/")
+        sch_sha = sha256_file(sch_path)
+        t_lookup = {nm: test_stack[i, :, :, panel.school_idx] for i, nm in enumerate(names)}
+        for j, snm in enumerate(sch_names):
+            t_lookup[snm] = sch_test_m[j]
+        sierra_top7 = np.argsort(panel.raw_sales[1672:1688, :, panel.school_idx].mean(axis=0))[-7:]
+
+        y_sch4 = y_log[:4, :, :, panel.school_idx]
+        sch_ok_idx = [
+            i for i, n in enumerate(names)
+            if (not n.startswith("tsfm_"))
+            and float(np.sqrt(np.mean((oof_stack[i, :4, :, :, panel.school_idx] - y_sch4) ** 2))) <= 0.54
+        ]
+        sch_pool_stack = oof_stack[sch_ok_idx]
+        sch_pool_names = [names[i] for i in sch_ok_idx]
+        print(f"\nSCHOOL selector pool ({sch_rel}): {len(sch_pool_names)} panel + {len(sch_names)} spec models")
+
+        sb_oof, sb_w = _fit_school_specialist_blend(pre_sch_oof, sch_oof_m, y_log, opened, panel.school_idx, seasonal_weight=3.0, reg=0.05)
+        sch_cands.append(("school_spec", sb_oof, {"rel_path": sch_rel, "sha256": sch_sha, "model_names": sch_names, "weights": sb_w.tolist()}, None, None, f"w={np.round(sb_w,3).tolist()}"))
+
+        for tk in (2, 3, 4, 5):
+            rr_oof, rr_sel = _fit_school_mean_rank_route(pre_sch_oof, sch_pool_stack, sch_pool_names, sch_oof_m, sch_names, y_log, opened, panel.school_idx, topk=tk)
+            sch7 = float(np.mean([np.expm1(t_lookup[nm][:, sierra_top7]).mean() for nm in rr_sel]))
+            sch_cands.append((f"mean_rank_top{tk}", rr_oof, None, {"criterion": "mean_rank", "topk": int(tk), "selected_models": rr_sel, "school_spec_rel_path": sch_rel, "school_spec_sha256": sch_sha}, None, f"sel={rr_sel} SCH7={sch7:.1f}"))
+
+        for reg_s in (0.05, 0.2, 0.5):
+            t6_sch, t6_sel, t6_w = _fit_school_top6_simplex(sch_pool_stack, sch_pool_names, sch_oof_m, sch_names, y_log, opened, panel.school_idx, reg=reg_s)
+            t6_oof = pre_sch_oof.copy()
+            t6_oof[:, :, :, panel.school_idx] = t6_sch
+            sch7_6 = float(np.expm1(np.tensordot(t6_w, np.stack([t_lookup[nm][:, sierra_top7] for nm in t6_sel], 0), axes=(0, 0))).mean())
+            sch_cands.append((f"school_top6_simplex({reg_s:g})", t6_oof, None, None, {"selected_models": t6_sel, "weights": t6_w.tolist(), "reg": float(reg_s), "school_spec_rel_path": sch_rel, "school_spec_sha256": sch_sha}, f"sel={t6_sel} w={np.round(t6_w,3).tolist()} SCH7={sch7_6:.1f}"))
+
+    print("\n--- Joint SCHOOL Routing x Cross-Seasonal Sierra Calibration Audit (v20) ---")
+    for cname, coof, sspec_c, srank_c, st6_c, note in sch_cands:
+        mr_raw = evaluate_oof_v11(coof, panel, verbose=False)
+        for shrink in (0.0, 0.4, 0.6):
+            if shrink == 0.0:
+                joof, jsc = coof, None
+            else:
+                joof, jsc = _cross_seasonal_sierra_school_cal(coof, y_log, opened, panel, shrink=shrink)
+                mr_cal = evaluate_oof_v11(joof, panel, verbose=False)
+                if not (mr_cal["s15_open"] < mr_raw["s15_open"] and mr_cal["s16_open"] < mr_raw["s16_open"]):
+                    continue
+            mj = evaluate_oof_v11(joof, panel, verbose=False)
+            jk = _score_key_v15(mj)
+            tag = f"{cname}+sierra({shrink:g})" if shrink > 0 else cname
+            print(f"  {tag:36s}: F4={mj['f4_all33']:.5f} (SCH={mj['f4_school']:.5f}) foldF4={mj['folds_open']['F4']:.5f} S15o={mj['s15_open']:.5f} S16o={mj['s16_open']:.5f} SeasO={mj['seasonal_open']:.5f} All6o={mj['all6_open']:.5f} | {note}")
+            sch_ok = mj["f4_school"] <= 0.50105
+            s16_ok = mj["s16_open"] <= V19_ANCHOR["s16_open"] + 0.00005
+            if (
+                sch_ok
+                and s16_ok
+                and jk < best_joint_key - 1e-5
+                and mj["f4_all33"] <= pre_sch_m["f4_all33"] + 1e-5
+                and mj["all6_open"] <= pre_sch_m["all6_open"] + 1e-5
+                and mj["seasonal_open"] <= pre_sch_m["seasonal_open"] + 5e-5
+            ):
+                best_joint_key, best_joint_m, best_joint_oof = jk, mj, joof
+                use_school_spec, school_spec_cfg = sspec_c is not None, sspec_c
+                use_school_rank_route, school_rank_cfg = srank_c is not None, srank_c
+                use_school_top6_simplex, school_top6_cfg = st6_c is not None, st6_c
+                use_sierra_sch_cal, sierra_sch_cfg = jsc is not None, jsc
+
+    if best_joint_oof is not pre_sch_oof:
+        best["oof"], best["metrics"] = best_joint_oof, best_joint_m
+        print(f"  -> KEPT JOINT SCHOOL: spec={use_school_spec} rank={use_school_rank_route} top6={use_school_top6_simplex} sierra_cal={use_sierra_sch_cal}")
+
+    # Stage 4b: CV-gated causal predict_open_probability
+    use_open_prob = False
+    pre_op_oof, pre_op_m = best["oof"], best["metrics"]
+    op_oof = pre_op_oof.copy()
+    for f in FOLDS_V11:
+        p = predict_open_probability(panel, f.cutoff, run_lengths=True)
+        op_oof[f.index] = pre_op_oof[f.index] * p[:, :, None]
+    m_op = evaluate_oof_v11(op_oof, panel, label="best_x_open_prob")
+    if (
+        m_op["all6_open"] < pre_op_m["all6_open"] - 1e-6
+        and m_op["f4_all33"] <= pre_op_m["f4_all33"] + 1e-6
+        and m_op["s16_open"] <= pre_op_m["s16_open"] + 1e-6
+    ):
+        use_open_prob = True
+        best["oof"], best["metrics"] = op_oof, m_op
+        print("  -> KEPT causal predict_open_probability")
+
+    # Stage 4c: CV-gated HOME APPLIANCES log1p EB demand cap
+    use_eb_cap = False
+    eb_cap_cfg = None
+    pre_cap_oof, pre_cap_m = best["oof"], best["metrics"]
+    kw = {"ha_only": True, "thresh": 1.0, "min_h28": 0.0, "alpha": 5.0}
+    cap_oof = apply_eb_cap_log1p(pre_cap_oof, panel, **kw)
+    m_cap = evaluate_oof_v11(cap_oof, panel, label="best+eb_cap_ha_log1p")
+    if m_cap["f4_all33"] < pre_cap_m["f4_all33"] - 3e-5 and m_cap["all6_open"] < pre_cap_m["all6_open"] - 2e-5 and m_cap["seasonal_open"] <= pre_cap_m["seasonal_open"] + 5e-5:
+        use_eb_cap, eb_cap_cfg = True, kw
+        best["oof"], best["metrics"] = cap_oof, m_cap
+        print("  -> KEPT eb_cap_ha_log1p")
+
+    bm = best["metrics"]
+    c3_final = float(np.asarray(best["global_weights"])[c3_mask].sum())
+    mv_out = meta_ridge_cfg.get("meta_version", "v16") if meta_ridge_cfg else "none"
+    print(
+        f"\n>>> FINAL v20 WINNER: mode={best['mode']} C3_w={c3_final:.4f} meta_ridge={use_meta_ridge} ({mv_out}) "
+        f"payday_tx_cal={use_payday_tx_cal} open_prob={use_open_prob} school_top6={use_school_top6_simplex} "
+        f"sierra_cal={use_sierra_sch_cal} eb_cap={use_eb_cap}\n"
+        f"    F4_all33={bm['f4_all33']:.5f} (32f={bm['f4_32f']:.5f}, SCH={bm['f4_school']:.5f}) | "
+        f"foldF4={bm['folds_open']['F4']:.5f} S15o={bm['s15_open']:.5f} S16o={bm['s16_open']:.5f} "
+        f"SeasO={bm['seasonal_open']:.5f} All6o={bm['all6_open']:.5f} z_mse={bm['zero_mse_share']:.4f} H9-16={bm['h9_16']:.5f}\n"
+        f"    vs v19 (F4_all=0.37067, All6o=0.37433): "
+        f"dAll={bm['f4_all33']-V19_ANCHOR['f4_all33']:+.5f} dAll6={bm['all6_open']-V19_ANCHOR['all6_open']:+.5f} "
+        f"dfoldF4={bm['folds_open']['F4']-V19_ANCHOR['fold_f4']:+.5f} dS16={bm['s16_open']-V19_ANCHOR['s16_open']:+.5f} "
+        f"dSCH={bm['f4_school']-V19_ANCHOR['f4_school']:+.5f}"
+    )
+
+    manifest = {
+        "version": "v20",
+        "mode": best["mode"],
+        "c3_cap": float(args.c3_cap),
+        "c3_weight": c3_final,
+        "decoupled_32f": True,
+        "exclude": sorted(excl | V19_CHAMP_DEFAULT_EXCLUDE),
+        "reg_h": best["reg_h"],
+        "reg_c": best["reg_c"],
+        "horizon_bands": [list(b) for b in HORIZON_BANDS],
+        "models": names,
+        "model_rel_paths": rel_paths,
+        "model_sha256": hashes,
+        "global_weights": [float(x) for x in best["global_weights"]],
+        "weights": best["global_weights"].tolist(),
+        "horizon_weights": best["horizon_weights"].tolist() if best["horizon_weights"] is not None else None,
+        "cluster_weights": best["cluster_weights"].tolist() if best["cluster_weights"] is not None else None,
+        "cluster_ids": best["cluster_ids"].tolist() if best["cluster_ids"] is not None else None,
+        "use_meta_ridge": bool(use_meta_ridge),
+        "meta_ridge_cfg": meta_ridge_cfg,
+        "use_payday_tx_cal": bool(use_payday_tx_cal),
+        "payday_tx_cfg": payday_tx_cfg,
+        "use_open_prob": bool(use_open_prob),
+        "use_promo_split_ridge": False,
+        "use_fam_bias_cal": False,
+        "use_school_spec": bool(use_school_spec),
+        "school_spec_cfg": school_spec_cfg,
+        "use_school_rank_route": bool(use_school_rank_route),
+        "school_rank_cfg": school_rank_cfg,
+        "use_school_top6_simplex": bool(use_school_top6_simplex),
+        "school_top6_cfg": school_top6_cfg,
+        "use_sierra_sch_cal": bool(use_sierra_sch_cal),
+        "sierra_sch_cfg": sierra_sch_cfg,
+        "use_eb_cap_log1p": bool(use_eb_cap),
+        "eb_cap_log1p_cfg": eb_cap_cfg,
+        "use_school_route": False,
+        "use_home_appl_eb_cap": False,
+        "use_sparse_nonpromo_cal": False,
+        "use_bias_cal": False,
+        "families": [str(f) for f in panel.families],
+        "metrics": bm,
+        "per_model_metrics": {k: {mk: mv for mk, mv in v.items() if mk != "family_rmsle"} for k, v in per_model.items()},
+        "residual_corr": corr.round(4).tolist(),
+    }
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    oof_out = Path(args.oof_out)
+    oof_out.parent.mkdir(parents=True, exist_ok=True)
+    np.save(oof_out, best["oof"].astype(np.float32))
+    print(f"Saved manifest to {out_path} and OOF to {oof_out}.")
+
+
+if __name__ == "__main__":
+    main()

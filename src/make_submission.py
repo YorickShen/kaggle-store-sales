@@ -111,7 +111,11 @@ def main() -> None:
     if manifest.get("use_meta_ridge") and manifest.get("meta_ridge_cfg") is not None:
         mc = manifest["meta_ridge_cfg"]
         ts_meta = test_stack[mc["active_indices"]] if mc.get("active_indices") is not None else test_stack
-        if mc.get("meta_version") == "v16":
+        if mc.get("meta_version") == "v20":
+            from src.ensemble_v20 import build_meta_context_v20, build_meta_matrix_v20
+            meta_ctx = build_meta_context_v20(panel)["TEST"]
+            X_te = build_meta_matrix_v20(ts_meta, pred_log, meta_ctx)
+        elif mc.get("meta_version") == "v16":
             from src.ensemble_v16 import build_meta_context_v16, build_meta_matrix_v16
             meta_ctx = build_meta_context_v16(panel)["TEST"]
             X_te = build_meta_matrix_v16(ts_meta, pred_log, meta_ctx)
