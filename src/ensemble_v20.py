@@ -199,11 +199,28 @@ def _run_capped_pruned_cond_ridge_lofo_v20(
     return out.astype(np.float32), cfg
 
 
-def _load_candidates_v20(exclude: set[str] | None = None):
+def _load_candidates_v20(exclude: set[str] | None = None, extra_dirs: list[str] | None = None):
     excl = set(exclude or set()) | set(V19_CHAMP_DEFAULT_EXCLUDE)
     names, paths, oofs, tests = [], {}, [], []
 
-    # 1. All promoted v20 artifacts first
+    # 0. Optional extra directories (e.g., v21) scanned first
+    for ed in (extra_dirs or []):
+        d_path = DATA_PROCESSED_DIR / ed
+        if not d_path.is_dir():
+            continue
+        for p in sorted(d_path.glob("*.npz")):
+            stem = p.stem
+            if stem.startswith(("_ckpt_", "oof_", "feats_", "tfm", "school_spec_")):
+                continue
+            if stem in excl or stem in paths:
+                continue
+            oof_m, test_m, _ = load_model_preds(stem, in_dir=d_path)
+            names.append(stem)
+            paths[stem] = p
+            oofs.append(oof_m)
+            tests.append(test_m)
+
+    # 1. All promoted v20 artifacts next
     if V20_DIR.is_dir():
         for p in sorted(V20_DIR.glob("*.npz")):
             stem = p.stem
@@ -235,13 +252,17 @@ def main() -> None:
     parser.add_argument("--exclude", type=str, default="")
     parser.add_argument("--meta-version", choices=["auto", "v13", "v16", "v20"], default="auto")
     parser.add_argument("--meta-alpha", type=float, default=0.0, help="Optional fixed Meta-Ridge alpha (0=auto sweep)")
+    parser.add_argument("--extra-dirs", type=str, default="", help="Comma-separated extra subdirs under data/processed/ (e.g. v21)")
+    parser.add_argument("--version", type=str, default="v20", help="Manifest version tag")
     parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v20.json"))
     parser.add_argument("--oof-out", type=str, default=str(V20_DIR / "oof_ensemble_v20.npy"))
     parser.add_argument("--quiet-models", action="store_true")
     args = parser.parse_args()
 
-    V20_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(args.oof_out).parent
+    out_dir.mkdir(parents=True, exist_ok=True)
     excl = {s.strip() for s in args.exclude.split(",") if s.strip()}
+    extra_dirs = [s.strip() for s in args.extra_dirs.split(",") if s.strip()]
 
     panel = load_panel_v11(verify_dates=True)
     y_log, y_raw, opened = get_fold_ground_truth(panel)
@@ -249,18 +270,19 @@ def main() -> None:
         warm = panel.opened[: f.cutoff].any(axis=0)
         opened[f.index] = opened[f.index] & warm[None, :]
 
-    names, paths, oofs, tests = _load_candidates_v20(exclude=excl)
+    names, paths, oofs, tests = _load_candidates_v20(exclude=excl, extra_dirs=extra_dirs)
     c3_mask = np.array([("chronos3" in n) or ("_c3_" in n) for n in names], dtype=bool)
-    v20_list = [n for n in names if n.endswith("_v20")]
-    print(f"Loaded {len(names)} candidates ({len(v20_list)} new v20, C3-family={int(c3_mask.sum())}, cap={args.c3_cap:.2f}):", flush=True)
-    print(f"  v20: {v20_list}\n", flush=True)
+    ver_tag = f"_{args.version}"
+    new_list = [n for n in names if n.endswith(ver_tag)]
+    print(f"Loaded {len(names)} candidates ({len(new_list)} new {args.version}, C3-family={int(c3_mask.sum())}, cap={args.c3_cap:.2f}):", flush=True)
+    print(f"  {args.version}: {new_list}\n", flush=True)
 
     hashes = {nm: sha256_file(paths[nm]) for nm in names}
     rel_paths = {nm: str(paths[nm].relative_to(DATA_PROCESSED_DIR)).replace("\\", "/") for nm in names}
 
     per_model = {}
     for nm, om in zip(names, oofs):
-        per_model[nm] = evaluate_oof_v11(om, panel, label=nm, verbose=(nm.endswith("_v20") and not args.quiet_models))
+        per_model[nm] = evaluate_oof_v11(om, panel, label=nm, verbose=(nm.endswith(ver_tag) and not args.quiet_models))
 
     oof_stack = np.stack(oofs, axis=0).astype(np.float64)
     test_stack = np.stack(tests, axis=0).astype(np.float64)
@@ -547,7 +569,7 @@ def main() -> None:
     c3_final = float(np.asarray(best["global_weights"])[c3_mask].sum())
     mv_out = meta_ridge_cfg.get("meta_version", "v16") if meta_ridge_cfg else "none"
     print(
-        f"\n>>> FINAL v20 WINNER: mode={best['mode']} C3_w={c3_final:.4f} meta_ridge={use_meta_ridge} ({mv_out}) "
+        f"\n>>> FINAL {args.version} WINNER: mode={best['mode']} C3_w={c3_final:.4f} meta_ridge={use_meta_ridge} ({mv_out}) "
         f"payday_tx_cal={use_payday_tx_cal} open_prob={use_open_prob} school_top6={use_school_top6_simplex} "
         f"sierra_cal={use_sierra_sch_cal} eb_cap={use_eb_cap}\n"
         f"    F4_all33={bm['f4_all33']:.5f} (32f={bm['f4_32f']:.5f}, SCH={bm['f4_school']:.5f}) | "
@@ -560,7 +582,7 @@ def main() -> None:
     )
 
     manifest = {
-        "version": "v20",
+        "version": args.version,
         "mode": best["mode"],
         "c3_cap": float(args.c3_cap),
         "c3_weight": c3_final,
