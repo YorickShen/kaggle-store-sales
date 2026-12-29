@@ -254,6 +254,7 @@ def main() -> None:
     parser.add_argument("--meta-alpha", type=float, default=0.0, help="Optional fixed Meta-Ridge alpha (0=auto sweep)")
     parser.add_argument("--extra-dirs", type=str, default="", help="Comma-separated extra subdirs under data/processed/ (e.g. v21)")
     parser.add_argument("--version", type=str, default="v20", help="Manifest version tag")
+    parser.add_argument("--school-max-rmsle", type=float, default=0.50105, help="Max F4_SCH allowed for SCHOOL routing")
     parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v20.json"))
     parser.add_argument("--oof-out", type=str, default=str(V20_DIR / "oof_ensemble_v20.npy"))
     parser.add_argument("--quiet-models", action="store_true")
@@ -516,7 +517,7 @@ def main() -> None:
             jk = _score_key_v15(mj)
             tag = f"{cname}+sierra({shrink:g})" if shrink > 0 else cname
             print(f"  {tag:36s}: F4={mj['f4_all33']:.5f} (SCH={mj['f4_school']:.5f}) foldF4={mj['folds_open']['F4']:.5f} S15o={mj['s15_open']:.5f} S16o={mj['s16_open']:.5f} SeasO={mj['seasonal_open']:.5f} All6o={mj['all6_open']:.5f} | {note}")
-            sch_ok = mj["f4_school"] <= 0.50105
+            sch_ok = mj["f4_school"] <= args.school_max_rmsle
             s16_ok = mj["s16_open"] <= V19_ANCHOR["s16_open"] + 0.00005
             if (
                 sch_ok

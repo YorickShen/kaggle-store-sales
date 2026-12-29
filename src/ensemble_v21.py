@@ -54,6 +54,7 @@ def main() -> None:
     parser.add_argument("--meta-version", choices=["auto", "v13", "v16", "v20"], default="v16")
     parser.add_argument("--meta-alpha", type=float, default=2000.0)
     parser.add_argument("--extra-dirs", type=str, default="v21")
+    parser.add_argument("--school-max-rmsle", type=float, default=0.50145)
     parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v21.json"))
     parser.add_argument("--oof-out", type=str, default=str(DATA_PROCESSED_DIR / "v21" / "oof_ensemble_v21.npy"))
     parser.add_argument("--quiet-models", action="store_true")
@@ -70,6 +71,7 @@ def main() -> None:
         "--exclude", merged_excl,
         "--meta-version", args.meta_version,
         "--meta-alpha", str(args.meta_alpha),
+        "--school-max-rmsle", str(args.school_max_rmsle),
         "--out", args.out,
         "--oof-out", args.oof_out,
     ]
