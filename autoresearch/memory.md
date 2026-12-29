@@ -1,6 +1,34 @@
 # Store Sales Tier-3 Cognitive Cache (`memory.md`)
 
-Distilled from `v0.1`–`v20` history (`2026-12-29`). Current promoted CV **and Public LB** champion clearing **all 9 hardened gates** is **`v20_champ`** (**`F4_all33=0.37046`**, `F4_32f=0.36563`, **`All6o=0.37421`**, `SeasO=0.38199`, **`F4=0.37257`**, **`S16=0.37421`**, **`SCH=0.50097`**, **`z_mse=0.1882`**, **`C3_w=0.2763`**, `TEST_logm=3.59485`, **Public LB `0.36679`**, ref `60649649`, `-0.00027` vs `v19` `0.36706`, `-0.00041` vs `v18` `0.36720`, `-0.00038` vs `v16` `0.36717`, double-SHA256 `A6AAD74AB918B0F1C8B0078938320B3A6562EDC2CF44932B60609A4459F2BF77`). Secondary 9/9-gate candidate is **`v20_a3500`** (`alpha=3500`: `F4_all33=0.37050`, `F4_32f=0.36568`, **`All6o=0.37419`**, **`SeasO=0.38186`**, `F4=0.37272`, `S16=0.37424`, `z_mse=0.1884`, `TEST_logm=3.59492`, SHA256 `E958B33F6CB82329...`, not yet submitted). Previous CV & Public LB champion was **`v19_champ`** (`F4_all33=0.37067`, `All6o=0.37433`, Public LB `0.36706`, ref `60602294`); prior champions: `v18_champ` (`F4_all33=0.37105`, LB `0.36720`), `v16_champ` (`F4_all33=0.37121`, LB `0.36717`).
+Distilled from `v0.1`–`v21` history (`2026-12-29`). Current promoted CV champion clearing **all 9 hardened gates** (awaiting human approval for Kaggle upload) is **`v21_champ`** (**`F4_all33=0.37040`**, **`F4_32f=0.36557`**, **`All6o=0.37416`**, **`SeasO=0.38197`**, **`F4=0.37253`**, **`S16=0.37404`**, **`SCH=0.50097`**, **`z_mse=0.1884`**, **`C3_w=0.2893`**, **`TEST_logm=3.59467`** (`d_v20=-0.00018`, `d_v16=+0.00297`), double-SHA256 `952212DC6435F732712DA972DBDEA1EEC9264AC2F3B3EEE7FC2AFCD3DA79A320`). Defensive 9/9-gate backup is **`v21_a3500`** (`alpha=3500`: `F4_all33=0.37042`, `F4_32f=0.36559`, **`All6o=0.37416`**, **`SeasO=0.38193`**, `F4=0.37258`, `S16=0.37405`, `z_mse=0.1885`, `TEST_logm=3.59470`, double-SHA256 `EFCA393A2B66E9842A6FC828C3AE716455B9CBC85C30B19FC52EC5A38D0748BB`). Previous CV **and Public LB** champion was **`v20_champ`** (**`F4_all33=0.37046`**, `F4_32f=0.36563`, **`All6o=0.37421`**, `SeasO=0.38199`, **`F4=0.37257`**, **`S16=0.37421`**, **`SCH=0.50097`**, **`z_mse=0.1882`**, **`C3_w=0.2763`**, `TEST_logm=3.59485`, **Public LB `0.36679`**, ref `60649649`).
+
+## `v21` Breakthrough Summary (All 9 Hardened Gates Cleared!)
+
+- **`v21_champ` (`src/ensemble_v21.py --meta-version v16 --meta-alpha 3000 --school-max-rmsle 0.50105 --exclude res_cat_tfm3_basket_v20,pf_cat_ar_basket_v21,gbdt_xgb_recursive_basket_v21,nn_hurdle_store_basket_v21,nn_count_hurdle_basket_v21`)**:
+  - `F4_all33`: `0.37046 -> 0.37040 (-0.00006 vs v20, -0.00027 vs v19, -0.00065 vs v18, -0.00080 vs v16)`
+  - `F4_32f`: `0.36563 -> 0.36557 (-0.00006 vs v20)`
+  - `All6o`: `0.37421 -> 0.37416 (-0.00004 vs v20)` | `SeasO`: `0.38199 -> 0.38197 (-0.00002 vs v20)`
+  - **Proximal `F4`**: `0.37257 -> 0.37253 (-0.00004 vs v20)` | **Proximal `S16`**: `0.37421 -> 0.37404 (-0.00017 vs v20!)`
+  - **`F4_SCH`**: `0.50097 (+0.00000)` | **`z_mse`**: `0.1884` (`<= 0.1892`) | **`H9-16`**: `0.37769 -> 0.37758 (-0.00011)`
+  - **Amazon Chronos-3 cap**: `28.93% <= 0.35` (`13.30% C3-base-1k + 9.46% C3-Large-store1k + 6.17% C3-Large-fam1k`)
+  - **`TEST_logm`**: `3.59467` (`d_v20=-0.00018`, `d_v16=+0.00297`, `mean=439.79`, `SCH7=449.45`, `2017-08-16=444.52`, `2017-08-30=432.44`, `2017-08-31=406.68`)
+  - **Active 39-model pool top global weights**: `tsfm_chronos3_base_ctx1k_v16` (`13.30%`), `res_cat_tfm3_basket_bag_v21` (`13.19%` [NEW]), `nn_hurdle_store_v13` (`9.99%`), `tsfm_chronos3_large_store1k_v21` (`9.46%` [NEW]), `nn_count_hurdle_v15` (`8.97%`), `nn_hurdle_store_v12` (`7.80%`), `nn_hurdle_matched_v11` (`6.91%`), `nn_panel_factor_v11` (`6.83%`), `gbdt_xgb_recursive_v14` (`6.53%`), `tsfm_chronos3_large_ctx1k_v20` (`6.17%`), `pf_lgb_ar_basket_v20` (`4.62%`), `nn_adaptive_cal_v12` (`4.33%`), `gbdt_xgb_hurdle_v11` (`1.14%`).
+  - **Active L2/L3 Stack**: `global_simplex` + nested active-pruned `Meta-Ridge(v16, alpha=3000)` + nested `payday_tx_cal(gamma=0.2, beta=+0.1848)` + `school_top6_simplex` + `sierra(0.6, shift=+0.1273)` + causal `predict_open_probability` + `eb_cap_ha_log1p`.
+
+## Confirmed `v21` Wins & Experiments (All Leakage-Scanned `0 HIGH/0 WARN` & Dual Self-Test `max_abs_diff==0.0`)
+
+1. **`v21_04` `tsfm_chronos3_large_store1k_v21`** (`f739d8c`, **`9.46%` weight**): **NEW BEST PURE TSFM IN REPO!** Grouping `Chronos-3-Large` (`ctx=1024, bf16, --no-lead1`) by **STORE (54×33)** enables neural cross-family basket attention inside a 710M foundation model (`F4_all33: 0.38108->0.38017 (-0.00091)`, `F4_32f: 0.37264->0.37196 (-0.00068)`, `S16o: 0.38579->0.38462 (-0.00117)`, `H9-16: 0.38783->0.38624 (-0.00159)`, `F4_SCH: 0.59044->0.58486 (-0.00558)`). Peak VRAM `3,438 MB`.
+2. **`v21_09` `res_cat_tfm3_basket_bag_v21`** (`8ffb90b`, **`13.19%` weight**): **NEW #1 SINGLE MODEL IN REPO!** Exact 6-seed bag (`v20` `42/142/242` + fresh `1042/2042/3042`) beating `v20_08` (`F4_all33: 0.37889->0.37886`, `All6o: 0.38398->0.38393`, `S16o: 0.38685->0.38639`, `F4_SCH: 0.58279->0.58075`, `F4: 0.38936->0.38932`).
+3. **`v21_10` `pf_lgb_ar_basket_3seed_v21`** (`6809c23`, **in `v21_champ` Meta-Ridge pool alongside `pf_lgb_ar_basket_v20`**): Exact 3-seed bag (`2009/10000/20000`), slashing `S16o` (`0.39612->0.39221, -0.00391!`) and `All6o` (`0.38659->0.38601, -0.00058`), `corr32=0.9731`, `TEST_logm=3.59114` (`d_v16=-0.00056`).
+4. **`v21_07` `res_lgb_tfm3_basket_v21`** (`1559ac7`, **in `v21_champ` pool**): Rescued S16 `raw_es=1` collapse via multi-origin LOO ES + Extra-Trees (`raw_es=573, refit_it=619`, `F4_32f=0.37090`, **`32f_bias=+0.0000`**, `z_mse=0.1854`, `S16=0.39278`).
+5. **Promoted/saved in `data/processed/v21/`, ablated out of final `v21_champ` (collinear on `S15o`/`SCH`)**:
+   - `v21_01` `nn_count_hurdle_basket_v21` (`9363457`): Beat `v15` on `F4_all33 (0.37704->0.37673)`, `F4_32f (0.37191->0.37162)`, `F4_SCH (0.51505->0.51397)`, `F4_bias (+0.0537->+0.0422)`.
+   - `v21_02` `nn_hurdle_store_basket_v21` (`9363457`): Beat `v13` on `F4_all33 (0.37745->0.37699)`, `F4_32f (0.37181->0.37159)`, `F4_SCH (0.52703->0.52104)`.
+   - `v21_03` `gbdt_xgb_recursive_basket_v21` (`b88f7d6`): `PROMOTE_DIVERSE_MEMBER` (`corr32=0.9718`, `z_mse=0.1789<0.180`, `32f_bias=+0.0007`).
+   - `v21_06` `pf_cat_ar_basket_v21` (`c9c8dd5`): `PROMOTE_DIVERSE_MEMBER` (`corr32=0.9656`, `F4_32f=0.37951`, `32f_bias=-0.0003`, `z_mse=0.1829`, `S15o=0.44966`).
+6. **Disproven in `v21`**:
+   - **`v21_05` `tsfm_timesfm3_basket_v21`** (`smoke_reject`): Variant A (`+7` PCA3+agg4 dynamic `pf_covs`) regressed `F4_32f` (`0.37799->0.38011, +0.00212`); Variant B (`+9` drv5+agg4, 18 `pf_covs`) VRAM-thrashed at `7.76/8 GB` on RTX 4060.
+   - Note on `v21_08` promo diagnostic: on `TEST 2017-08-16`, `med6` vs `promos_v12` differs (`DAIRY 64.9 vs 51.0`, `PRODUCE 108.9 vs 119.3`, `GROCERY I 63.9 vs 49.1`, `BEVERAGES 31.9 vs 19.5`); skipped full re-inference to avoid feature mismatch against the 35 existing frozen models.
 
 ## `v20` Breakthrough Summary (All 9 Hardened Gates Cleared!)
 
