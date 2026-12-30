@@ -57,6 +57,7 @@ V13_DIR = DATA_PROCESSED_DIR / "v13"
 V14_DIR = DATA_PROCESSED_DIR / "v14"
 V20_DIR = DATA_PROCESSED_DIR / "v20"
 V21_DIR = DATA_PROCESSED_DIR / "v21"
+V24_DIR = DATA_PROCESSED_DIR / "v24"
 
 
 class StoreHistoryV21(StoreHistoryV15):
@@ -147,15 +148,17 @@ def run_model_v21(
     steps: int,
     n_samples: int,
     device: torch.device,
+    out_dir: Path = V21_DIR,
 ) -> None:
     t0 = time.time()
-    print(f"\n================ [{name}] kind={key} matched={matched} seeds={seeds} steps={steps} ================", flush=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    print(f"\n================ [{name}] kind={key} matched={matched} seeds={seeds} steps={steps} out={out_dir.name} ================", flush=True)
     oof = np.zeros((len(FOLDS_V11), HORIZON, N_STORES, N_FAMILIES), dtype=np.float32)
     test = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float32)
 
     for fs in ALL_FOLDS_AND_TEST:
         ft0 = time.time()
-        ckpt = V21_DIR / f"_ckpt_{name}_{fs.name}.npy"
+        ckpt = out_dir / f"_ckpt_{name}_{fs.name}.npy"
         if ckpt.is_file():
             p_avg = np.load(ckpt)
             print(f"  {fs.name:4s} loaded ckpt", flush=True)
@@ -198,9 +201,9 @@ def run_model_v21(
     save_model_preds(
         name, oof, test,
         {"family": f"panel_nn_v21_{key}", "matched": matched, "seeds": list(seeds), "corr32_vs_v20": c32, "metrics": m},
-        out_dir=V21_DIR,
+        out_dir=out_dir,
     )
-    for p in V21_DIR.glob(f"_ckpt_{name}_*.npy"):
+    for p in out_dir.glob(f"_ckpt_{name}_*.npy"):
         p.unlink()
     print(f"  Saved {name}.npz in {(time.time() - t0) / 60:.2f} min.", flush=True)
 
@@ -227,12 +230,15 @@ def main() -> None:
     seeds = tuple(int(s.strip()) for s in args.seeds.split(",") if s.strip())
     sel = {x.strip() for x in args.models.split(",") if x.strip()}
     specs = (
-        ("count", "nn_count_hurdle_basket_v21", True),
-        ("store", "nn_hurdle_store_basket_v21", False),
+        ("count", "nn_count_hurdle_basket_v21", True, V21_DIR),
+        ("store", "nn_hurdle_store_basket_v21", False, V21_DIR),
+        ("matched", "nn_hurdle_matched_basket_v24", True, V24_DIR),
+        ("count_s2", "nn_count_hurdle_basket_s2_v24", True, V24_DIR),
     )
-    for key, name, matched in specs:
+    for key, name, matched, odir in specs:
         if key in sel:
-            run_model_v21(key, name, matched, panel, cal_v12, hol_v12, oil_f, seeds, args.steps, args.n_samples, device)
+            model_kind = "count" if key.startswith("count") else key
+            run_model_v21(model_kind, name, matched, panel, cal_v12, hol_v12, oil_f, seeds, args.steps, args.n_samples, device, out_dir=odir)
 
 
 if __name__ == "__main__":

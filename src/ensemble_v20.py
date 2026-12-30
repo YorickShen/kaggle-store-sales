@@ -256,6 +256,9 @@ def main() -> None:
     parser.add_argument("--version", type=str, default="v20", help="Manifest version tag")
     parser.add_argument("--school-max-rmsle", type=float, default=0.50105, help="Max F4_SCH allowed for SCHOOL routing")
     parser.add_argument("--school-spec", type=str, default="v13/school_spec_v13.npz", help="Relative path under data/processed/ to school_spec .npz")
+    parser.add_argument("--school-lock-legacy", action="store_true", help="Restrict SCHOOL selector pool to v11..v15 models so new 32f models never disturb safe v20 SCHOOL")
+    parser.add_argument("--force-global", action="store_true", help="Keep global_simplex in Stage 1 (skip horizon/cluster simplex)")
+    parser.add_argument("--simplex-reg", type=float, default=1e-4, help="L2 diversity regularization on Stage-1 global simplex weights")
     parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v20.json"))
     parser.add_argument("--oof-out", type=str, default=str(V20_DIR / "oof_ensemble_v20.npy"))
     parser.add_argument("--quiet-models", action="store_true")
@@ -295,7 +298,7 @@ def main() -> None:
     m32[panel.school_idx] = False
 
     print(f"\n================ v20 STAGE 1: SIMPLEX COMPARISON (C3 <= {args.c3_cap:.2f}) ================")
-    g_oof, g_w = _nested_capped_global_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg=1e-4, fam_mask=m32)
+    g_oof, g_w = _nested_capped_global_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg=args.simplex_reg, fam_mask=m32)
     m_g = evaluate_oof_v11(g_oof, panel, label="v20_global_simplex_32f")
     best_32 = _eval_32f_v15(g_oof, y_log, opened, panel.school_idx)
     c3_sum = float(g_w[c3_mask].sum())
@@ -318,7 +321,7 @@ def main() -> None:
         "metrics": m_g,
     }
 
-    for reg_h in (0.15, 0.5):
+    for reg_h in (() if args.force_global else (0.15, 0.5)):
         h_oof, h_wg, h_wh = _nested_capped_horizon_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg_h=reg_h, fam_mask=m32)
         m_h = evaluate_oof_v11(h_oof, panel, label=f"v20_horizon_simplex_reg={reg_h:g}")
         s32 = _eval_32f_v15(h_oof, y_log, opened, panel.school_idx)
@@ -344,7 +347,7 @@ def main() -> None:
             }
 
     g_32 = _eval_32f_v15(g_oof, y_log, opened, panel.school_idx)
-    for reg_c in (0.5, 1.0, 2.0):
+    for reg_c in (() if args.force_global else (0.5, 1.0, 2.0)):
         c_oof, c_wg, c_cw, c_ids = _nested_capped_cluster_simplex(
             oof_stack, y_log, y_raw, opened, c3_mask, panel.school_idx, c3_cap=args.c3_cap, reg_c=reg_c
         )
@@ -482,6 +485,7 @@ def main() -> None:
         sch_ok_idx = [
             i for i, n in enumerate(names)
             if (not n.startswith("tsfm_"))
+            and (not args.school_lock_legacy or any(n.endswith(s) for s in ("_v11", "_v12", "_v13", "_v14", "_v15")))
             and float(np.sqrt(np.mean((oof_stack[i, :4, :, :, panel.school_idx] - y_sch4) ** 2))) <= 0.54
         ]
         sch_pool_stack = oof_stack[sch_ok_idx]

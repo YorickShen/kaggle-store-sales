@@ -79,6 +79,7 @@ def _fit_cat_gpu(
     X_es_val: np.ndarray, r_es_val: np.ndarray,
     X_ev: np.ndarray,
     n_num: int, n_cat: int, n_seeds: int,
+    depth: int = 6, l2_leaf_reg: float = 35.0,
 ) -> tuple[np.ndarray, int, int]:
     cat_cols = [f"c{j}" for j in range(n_cat)]
     seed_list = [42 + 100 * i for i in range(n_seeds)]
@@ -87,7 +88,7 @@ def _fit_cat_gpu(
     p_evl = Pool(_to_cat_df(X_es_val, n_num, n_cat), label=r_es_val, cat_features=cat_cols)
     mes = CatBoostRegressor(
         loss_function="RMSE", eval_metric="RMSE", task_type="GPU",
-        iterations=1200, learning_rate=0.03, depth=6, l2_leaf_reg=35.0,
+        iterations=1200, learning_rate=0.03, depth=depth, l2_leaf_reg=l2_leaf_reg,
         random_seed=42, early_stopping_rounds=70, verbose=False,
     )
     mes.fit(p_etr, eval_set=p_evl, use_best_model=True)
@@ -101,7 +102,7 @@ def _fit_cat_gpu(
     for sd in seed_list:
         cb = CatBoostRegressor(
             loss_function="RMSE", task_type="GPU",
-            iterations=best_it, learning_rate=0.03, depth=6, l2_leaf_reg=35.0,
+            iterations=best_it, learning_rate=0.03, depth=depth, l2_leaf_reg=l2_leaf_reg,
             random_seed=sd, verbose=False,
         )
         cb.fit(p_tr)
@@ -149,9 +150,15 @@ def _dual_self_test(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--depth", type=int, default=6)
+    parser.add_argument("--l2", type=float, default=35.0)
+    parser.add_argument("--name", type=str, default=MODEL_NAME)
+    parser.add_argument("--out-dir", type=str, default="v20")
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    model_name = args.name
+    out_dir = DATA_PROCESSED_DIR / args.out_dir
 
     panel = load_panel_v11(verify_dates=True)
     anchor_pool = _load_tfm3_anchor_pool()
@@ -168,7 +175,7 @@ def main() -> None:
         return
 
     t0 = time.time()
-    V20_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     def _run_fold(fs) -> np.ndarray:
         tf = time.time()
@@ -206,7 +213,7 @@ def main() -> None:
 
         r_hat, best_it, raw_es = _fit_cat_gpu(
             X_tr, r_tr, w_tr, X_es_tr, r_es_tr, w_es_tr, X_es_val, r_es_val, X_ev,
-            n_num=n_num, n_cat=n_cat, n_seeds=args.seeds,
+            n_num=n_num, n_cat=n_cat, n_seeds=args.seeds, depth=args.depth, l2_leaf_reg=args.l2,
         )
         r_grid = np.zeros_like(a_ev)
         hh = meta_ev["horizon"] - 1
@@ -214,7 +221,7 @@ def main() -> None:
         zr91_ev = _causal_zr91_at_cutoff(panel, fs.cutoff)
         pred = _apply_hurdle_zero_gate(a_ev, r_grid, zr91_ev)
         print(
-            f"  [{MODEL_NAME}] {fs.name:4s} origins={len(allowed):2d} ({allowed[0]}..{allowed[-1]}) "
+            f"  [{model_name}] {fs.name:4s} origins={len(allowed):2d} ({allowed[0]}..{allowed[-1]}) "
             f"raw_es={raw_es:4d} refit_it={best_it:4d} r_hat_mean={r_hat.mean():+.4f} ({time.time() - tf:.1f}s)",
             flush=True,
         )
@@ -245,10 +252,10 @@ def main() -> None:
     oof = np.zeros((len(FOLDS_V11), HORIZON, N_STORES, N_FAMILIES), dtype=np.float32)
     test = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float32)
     for fs in ALL_FOLDS_AND_TEST:
-        ckpt = V20_DIR / f"_ckpt_{MODEL_NAME}_{fs.name}.npy"
+        ckpt = out_dir / f"_ckpt_{model_name}_{fs.name}.npy"
         if ckpt.is_file():
             pred = np.load(ckpt)
-            print(f"  [{MODEL_NAME}] {fs.name:4s} loaded ckpt", flush=True)
+            print(f"  [{model_name}] {fs.name:4s} loaded ckpt", flush=True)
         else:
             pred = _run_fold(fs)
             np.save(ckpt, pred)
@@ -262,7 +269,7 @@ def main() -> None:
             test = pred
             print(f"    -> TEST_logm={test.mean():.5f}", flush=True)
 
-    m = evaluate_oof_v11(oof, panel, label=MODEL_NAME, verbose=True)
+    m = evaluate_oof_v11(oof, panel, label=model_name, verbose=True)
     y_log, _, _ = get_fold_ground_truth(panel)
     m32 = np.ones(N_FAMILIES, dtype=bool); m32[panel.school_idx] = False
     v19 = np.load(V19_DIR / "oof_ensemble_v19.npy")
@@ -272,26 +279,26 @@ def main() -> None:
             (v19[:4][..., m32] - y_log[:4][..., m32]).ravel(),
         )[0, 1]
     )
-    print(f"  corr32({MODEL_NAME}, v19) = {c32:.4f}", flush=True)
+    print(f"  corr32({model_name}, v19) = {c32:.4f}", flush=True)
     save_model_preds(
-        MODEL_NAME, oof, test,
+        model_name, oof, test,
         {
-            "family": MODEL_NAME,
+            "family": model_name,
             "centered": True,
             "post2016_only": True,
             "hurdle_zero_gate": "1-zr91",
-            "depth": 6,
-            "l2_leaf_reg": 35.0,
+            "depth": args.depth,
+            "l2_leaf_reg": args.l2,
             "seeds": args.seeds,
             "basket_features_dim": 20,
             "corr32_vs_v19": c32,
             "metrics": m,
         },
-        out_dir=V20_DIR,
+        out_dir=out_dir,
     )
-    for p in V20_DIR.glob(f"_ckpt_{MODEL_NAME}_*.npy"):
+    for p in out_dir.glob(f"_ckpt_{model_name}_*.npy"):
         p.unlink()
-    print(f"[{MODEL_NAME}] Saved in {(time.time() - t0) / 60:.2f} min.", flush=True)
+    print(f"[{model_name}] Saved in {(time.time() - t0) / 60:.2f} min.", flush=True)
 
 
 if __name__ == "__main__":
