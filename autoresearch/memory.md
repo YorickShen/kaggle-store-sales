@@ -1,6 +1,41 @@
 # Store Sales Tier-3 Cognitive Cache (`memory.md`)
 
-Distilled from `v0.1`–`v22` history (`2026-12-30`). Current **all-time best Public LB** champion remains **`v20_champ`** (**`0.36679`**, ref `60649649`, `F4_all33=0.37046`, `All6o=0.37421`, `z_mse=0.18817`). Runner-up Public LB is **`v21_champ`** (**`0.36693`**, ref `60664813`, `F4_all33=0.37040`, `All6o=0.37416`). **`v22_champ`** (`sub_v22.csv`, double-SHA256 `DF53FBDF4C02D2DCAA1744BB1F719B6A76C1F3AE5365F020452EF2747AB8DDAE`) achieved all-time best CV (**`F4_all33=0.36972`**, **`F4_32f=0.36556`**, **`All6o=0.37367`**, **`SeasO=0.38187`**, **`F4=0.37107`**, **`S16=0.37365`**, **`SCH=0.48436`**, **`H9-16=0.37668`**, abs `z_sq=2942.6`, `TEST_logm=3.59517`), **BUT scored Public LB `0.36769` (ref `60686469`, `+0.00090` WORSE vs `v20`, `+0.00076` WORSE vs `v21` — REJECTED on LB!)**. **Root-cause hypothesis**: `32f` was nearly identical to `v20`/`v21` (`0.36556` vs `0.36557`), while `v22` `SCHOOL` linear-in-`p` `PromoLaw` **plus** `sierra(0.6, shift=+0.1370)` pushed `TEST` Sierra Megamaxis sharply upward (`SCH7: 449.5 -> 507.1`, `St45: 568.2 -> 673.4 (+25.8%)`, `St46: 401.3 -> 537.9 (+54.0%)`, `St47: 429.3 -> 525.3`). **Do NOT submit `sub_v22_a3000.csv`** (same `SCHOOL` stack).
+Distilled from `v0.1`–`v24` history (`2026-12-30`). Current **NEW ALL-TIME BEST Public LB** champion is **`v24_l2_aniso`** (**`sub_v24_l2_aniso.csv`**, Public LB **`0.36656`**, ref `60692860`, live rank **`#347 / 1,370`** — smashed `v20` `0.36679` by **`-0.00023`**, `v23_32f` `0.36675` by **`-0.00019`**, `v19` `0.36706` by **`-0.00050`**, `v16` `0.36717` by **`-0.00061`**). Runners-up are **`v24_d7x5_s2_gnn_h1`** (**`0.36667`**, ref `60694127`), **`v24_final`** (**`0.36673`**, ref `60695014`), **`v23_32f`** (**`0.36675`**, ref `60689932`), and **`v20_champ`** (**`0.36679`**, ref `60649649`).
+
+## `v24` Breakthrough Summary & Live LB Ablation (`2026-12-30`)
+
+- **ALL-TIME BEST CHAMPION `v24_l2_aniso` (Public LB `0.36656`, ref `60692860`, 9/9 `PROMOTE_CHAMPION`)**:
+  - Command: `src/ensemble_v20.py --version v24_l2_aniso --extra-dirs v21,v22,v24 --exclude ...tsfm_chronos3_large_ctx512_v17,tsfm_chronos3_large_store1k_v21,res_lgb_tfm3_basket_v21... --stage1-exclude res_xgb_tfm3_basket_v24 --force-global --school-lock-legacy --meta-version v16 --meta-sel-reg 0.0015 --meta-alpha 2000 --meta-alpha-inter 30000 --meta-huber-delta 0.0 --meta-force-models tsfm_tirex_v16`
+  - **CV**: `F4_all33=0.37013 (-0.00033 vs v20)`, `F4_32f=0.36529 (-0.00034 vs v20)`, `foldF4=0.37241`, `S15o=0.38966`, `S16o=0.37389 (-0.00032 vs v20)`, `SeasO=0.38183`, `All6o=0.37393 (-0.00028 vs v20)`, `z_mse=0.1878`, `C3_w=27.35%`, `F4_SCH=0.50097` (100% bit-locked to `v20`), `TEST_logm=3.59636`, `payday_tx_cal=True`.
+  - **Why it crushed Public LB (`0.36675 -> 0.36656`, `-0.00019`)**:
+    1. **Orthogonal Residual XGBoost (`res_xgb_tfm3_basket_v24`)**: 6-seed `depth=6` XGBoost residual over TimesFM-3.0 + `basket_v20` (`F4_32f=0.37017` — #1 `32f` single model!) receives **`W_EFF=+0.1570`** cleanly in Stage 2.
+    2. **Anisotropic Exact-L2 Meta-Ridge (`alpha_main=2000, alpha_inter=30000, huber=0.0`)**: Cuts interaction overfitting (`b_inter: 0.0393 -> 0.0256`) while keeping exact RMSLE L2 optimality and all 5 `v16` interaction blocks intact.
+    3. **Well-Conditioned Effective Weights (ZERO collinear twin blowup!)**: Exact identity `w_eff = (1 - sum(b)) * w_1 + b` yields **`L2_w=0.3747` (lowest!), `max_w=0.1795` (lowest!), `L1_neg=-0.1280`**, excluding superseded `tsfm_chronos3_large_ctx512_v17` (which poisoned `S16` by `+0.00029`) & `store1k` & `res_lgb`.
+- **Live A/B Findings From Today's Other 4 Submissions (`2026-12-30`)**:
+  - `sub_v23_32f.csv` (`60689932`, **LB `0.36675`**): Clean `32f` + locked `v20` `SCHOOL` broke `v20`'s `0.36679` by `-0.00004`.
+  - `sub_v23_sat.csv` (`60689944`, **LB `0.36693`**): Even saturated `p_cap=12` `SCHOOL` regressed `+0.00018` vs locked `v20` `SCHOOL` -> **LOCK `SCHOOL` 100% (`--school-lock-legacy`, `F4_SCH=0.50097`)**.
+  - `sub_v24_d7x5_s2_gnn_h1.csv` (`60694127`, **LB `0.36667`**, `F4_all33=0.36984`, `All6o=0.37375`): Beat `v23_32f` (`0.36675`) by `-0.00008`, but lost `+0.00011` to `v24_l2_aniso` (`0.36656`). **Root cause**: Putting 0.99998-correlated `res_cat_tfm3_d7_v24` AND `res_cat_tfm3_basket_bag_v21` together caused `w_eff` collinear cancellation (`+0.586 * d7 - 0.407 * d6`, `L2_w=0.829, L1_neg=-0.736`) + negative-weight `nn_family_graph_v13 (-0.132)` & `res_lgb (-0.129)` + `Huber(1.0)` + `payday_tx_cal=False`.
+  - `sub_v24_final.csv` (`60695014`, **LB `0.36673`**, `F4_all33=0.37008`, `All6o=0.37380`, `S16o=0.37375`, `z_mse=0.1876`): 50% `v24_cand_b18` (`--meta-raw-main --meta-drop-noisy-inter`) + 30% `v24_cand_a_3int` + 20% `v24_l2_aniso`. Still beat `v23_32f` (`0.36675`) and `v20` (`0.36679`), but lost `+0.00017` to `v24_l2_aniso` (`0.36656`), showing that **keeping all 5 `v16` interaction blocks (`alpha_inter=30000`, NOT dropping `is_sparse`/`is_weekend`) AND zero `cat_d7/cat_d6` twin cancellation (`L2_w <= 0.38`)** matters on the real August 16–31 test window.
+
+## Promoted `v24` Single Models (`data/processed/v24/`, All `0 HIGH / 0 WARN` Leakage-Scanned)
+
+1. **`res_xgb_tfm3_basket_v24.npz`** (6-seed `depth=6` XGBoost residual over TimesFM-3.0 + `basket_v20`): `F4_32f=0.37017` (#1 `32f` single model!), **`W_EFF=+0.1570` in LB `0.36656` champion!**
+2. **`res_cat_tfm3_d7_v24.npz`** (6-seed `depth=7, l2=55.0` CatBoost residual over TimesFM-3.0 + `basket_v20`): **NEW #1 OVERALL SINGLE MODEL!** `F4_all33=0.37885`, `F4_32f=0.37035 (-0.00043 vs d6 bag_v21!)`, `S15o=0.40016 (-0.00220)`, `S16o=0.38537 (-0.00102)`, `All6o=0.38340 (-0.00053)`. **Rule**: Always **replace** `res_cat_tfm3_basket_bag_v21` (`r=0.99998`) rather than co-stacking both in linear Ridge.
+3. **`nn_count_hurdle_basket_8s_v24.npz`** (8-seed `CountHurdleNet` bag = 50/50 `v21` + fresh `s2_v24`): **NEW #1 PURE PANEL NN ON `32f`!** `F4_32f=0.37154`, `S16o=0.38137 (-0.00058 vs 4-seed v21)`, `TEST_logm=3.58994`.
+4. **`res_xgb_d5_tfm3_basket_v24.npz`** (6-seed `depth=5, l2=100, mcw=180` XGBoost residual): `F4_32f=0.37044`, `S15o=0.39898 (-0.00106 vs d6)`, `z_mse=0.1878`. (`r=0.99995` with `d6` — pre-bag convexly if used, never co-stack in Ridge.)
+5. **`nn_hurdle_matched_basket_v24.npz`** (4-seed `HurdleNet` matched + `basket_v20`): `F4_all33=0.37728`, stashed.
+
+## Disproven in `v24` (Do NOT Repeat)
+
+- **Co-stacking `r > 0.9999` twin pairs in linear Stage-2 Ridge** (`res_cat_d7` + `res_cat_d6`, `res_xgb_d6` + `res_xgb_d5`): Creates huge opposite-sign cancellation (`L2_w: 0.375 -> 0.71..0.83`) that looks great on OOF but degrades Public LB (`0.36667` / `0.36673` vs `0.36656`).
+- **Greedy OOF-screened negative-weight models (`nn_family_graph_v13`, `res_lgb_tfm3_basket_v21`) + `Huber(1.0)`**: Lost `+0.00011` on LB (`0.36667` vs `0.36656`).
+- **Dropping `diff*is_sparse` & `diff*is_weekend` in Stage-2 Meta-Ridge**: Improved `All6o` by `-0.00006` on OOF, but hurt live LB vs keeping all 5 `v16` interaction blocks at `alpha_inter=30000`.
+- **Unpruned `M=40/44` Meta-Ridge, per-family shrunk Ridge, shallow LOFO LightGBM meta-learner, extra `v24` meta cols (`payday/zr91/lp/hearly`), causal dead-cell cap**: All strictly worse or zero-gain on CV.
+
+## Next Optional High-Leverage Ideas (If Running One Final `2026-12-31` Round)
+
+1. **Exact Twin-Free `v24_l2_aniso` Upgrade (Zero Collinear Blowup, Keeping All 5 `v16` Interactions at `alpha_inter=30000`)**: Start strictly from `v24_l2_aniso` (`0.36656`), replace `res_cat_tfm3_basket_bag_v21` -> `res_cat_tfm3_d7_v24` AND `nn_count_hurdle_basket_v21` -> `nn_count_hurdle_basket_8s_v24` (keeping `L2_w <= 0.37`, `L1_neg >= -0.13`, all 5 `v16` interactions at `alpha_inter=30000`, `huber=0.0`), and verify `TEST_logm` stays in `[3.5955, 3.5973]`.
+2. **Genuine New Non-Residual Paradigm Diversity** (if time permits): Train a fresh **multi-seed 33-family independent CatBoost/LightGBM** or **deep seq2seq / temporal-fusion panel model** with `corr32 < 0.975` rather than adding another collinear residual over TimesFM-3.0.
 
 ## `v22` Postmortem (`F4_all33=0.36972`, Public LB `0.36769` REJECTED vs `v20` `0.36679`!)
 

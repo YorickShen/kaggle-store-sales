@@ -117,6 +117,40 @@ def build_meta_matrix_v20(preds_fold: np.ndarray, p0_fold: np.ndarray, c_fold: d
     return np.concatenate([base, extra], axis=1)
 
 
+def _solve_aniso_huber_ridge(
+    Xs: np.ndarray,
+    r: np.ndarray,
+    M: int,
+    alpha_main: float,
+    alpha_inter: float = 0.0,
+    huber_delta: float = 0.0,
+    n_irls: int = 4,
+    drop_noisy_inter: bool = False,
+    alpha_ctx: float = 0.0,
+) -> np.ndarray:
+    """Solve anisotropic L2 + optional Huber IRLS linear system strictly inside a training fold."""
+    D = Xs.shape[1]
+    ai = float(alpha_inter) if alpha_inter > 0.0 else float(alpha_main)
+    pen = np.full(D, ai, dtype=np.float64)
+    pen[:M] = float(alpha_main)
+    if 4 * M + 4 <= D:
+        pen[4 * M : 4 * M + 4] = float(alpha_ctx) if alpha_ctx > 0.0 else float(alpha_main)
+    if drop_noisy_inter and 6 * M + 4 <= D:
+        # Prune noisy diff*is_sparse and diff*is_weekend blocks while retaining h_norm, is_promo, level_z
+        pen[3 * M : 4 * M] = 1e9
+        pen[5 * M + 4 : 6 * M + 4] = 1e9
+    if huber_delta <= 0.0:
+        return np.linalg.solve(Xs.T @ Xs + np.diag(pen), Xs.T @ r)
+    w = np.ones(len(r), dtype=np.float64)
+    beta = np.zeros(D, dtype=np.float64)
+    for _ in range(max(1, int(n_irls))):
+        Xw = Xs * w[:, None]
+        beta = np.linalg.solve(Xw.T @ Xs + np.diag(pen), Xw.T @ r)
+        res = np.abs(r - Xs @ beta)
+        w = np.where(res <= huber_delta, 1.0, huber_delta / np.maximum(res, 1e-6))
+    return beta
+
+
 def _run_capped_pruned_cond_ridge_lofo_v20(
     oof_stack,
     p0_oof,
@@ -129,28 +163,58 @@ def _run_capped_pruned_cond_ridge_lofo_v20(
     fam_mask: np.ndarray,
     meta_version: str = "v20",
     min_weight: float = 0.002,
+    sel_reg: float = 1e-4,
+    alpha_inter: float = 0.0,
+    huber_delta: float = 0.0,
+    force_indices: list[int] | None = None,
+    drop_noisy_inter: bool = False,
+    raw_main: bool = False,
+    stage1_exclude_indices: list[int] | None = None,
 ):
-    if meta_version in ("v13", "v16"):
+    force_set = set(force_indices or [])
+    s1_excl_set = set(stage1_exclude_indices or [])
+    if (
+        meta_version in ("v13", "v16")
+        and abs(sel_reg - 1e-4) < 1e-12
+        and alpha_inter <= 0.0
+        and huber_delta <= 0.0
+        and not force_set
+        and not drop_noisy_inter
+        and not raw_main
+        and not s1_excl_set
+    ):
         return _run_capped_pruned_cond_ridge_lofo(
             oof_stack, p0_oof, y_log, opened, meta_ctx, c3_mask, c3_cap,
             alpha=alpha, fam_mask=fam_mask, meta_version=meta_version, min_weight=min_weight,
         )
     M = oof_stack.shape[0]
     op3 = np.broadcast_to(opened[:, :, :, None], y_log.shape) & fam_mask[None, None, None, :]
+    if meta_version == "v20":
+        build_fn = build_meta_matrix_v20
+    elif meta_version == "v16":
+        build_fn = build_meta_matrix_v16
+    else:
+        build_fn = build_meta_matrix
     out = p0_oof.copy().astype(np.float64)
     for held in range(len(FOLDS_V11)):
         tr = [k for k in range(len(FOLDS_V11)) if k != held]
         mg = op3[tr]
         Xg_s = np.stack([oof_stack[i, tr][mg] for i in range(M)], axis=1)
-        wg_tr = fit_capped_simplex_weights(Xg_s, y_log[tr][mg], c3_mask, c3_cap=c3_cap, reg=1e-4)
-        act_tr = [i for i in range(M) if wg_tr[i] > min_weight]
+        wg_tr = fit_capped_simplex_weights(Xg_s, y_log[tr][mg], c3_mask, c3_cap=c3_cap, reg=sel_reg)
+        act_tr_set = {i for i in range(M) if wg_tr[i] > min_weight} | force_set
+        if s1_excl_set:
+            s1_tr_idx = [i for i in range(M) if i not in s1_excl_set]
+            Xg_s1 = np.stack([oof_stack[i, tr][mg] for i in s1_tr_idx], axis=1)
+            w_s1_tr = fit_capped_simplex_weights(Xg_s1, y_log[tr][mg], c3_mask[s1_tr_idx], c3_cap=c3_cap, reg=1e-4)
+            act_tr_set |= {s1_tr_idx[p] for p, wv in enumerate(w_s1_tr) if wv > min_weight}
+        act_tr = sorted(act_tr_set)
         if len(act_tr) < 2:
             act_tr = list(np.argsort(wg_tr)[-min(4, M):])
         sub = oof_stack[act_tr]
         X_tr_l, r_tr_l = [], []
         for k in tr:
             fk = FOLDS_V11[k]
-            Xk = build_meta_matrix_v20(sub[:, k], p0_oof[k], meta_ctx[fk.name])
+            Xk = build_fn(sub[:, k], p0_oof[k], meta_ctx[fk.name])
             mk = op3[k].ravel()
             X_tr_l.append(Xk[mk])
             r_tr_l.append((y_log[k] - p0_oof[k]).ravel()[mk])
@@ -158,25 +222,36 @@ def _run_capped_pruned_cond_ridge_lofo_v20(
         rtr = np.concatenate(r_tr_l, axis=0)
         mu = Xtr.mean(axis=0)
         sd = np.maximum(Xtr.std(axis=0), 1e-6)
+        if raw_main:
+            sd[: len(act_tr)] = 1.0
         Xs = (Xtr - mu) / sd
-        beta = np.linalg.solve(Xs.T @ Xs + alpha * np.eye(Xs.shape[1]), Xs.T @ rtr)
+        beta = _solve_aniso_huber_ridge(
+            Xs, rtr, len(act_tr), alpha_main=alpha, alpha_inter=alpha_inter, huber_delta=huber_delta,
+            drop_noisy_inter=drop_noisy_inter, alpha_ctx=(2000.0 if raw_main else 0.0),
+        )
         fh = FOLDS_V11[held]
-        Xev = (build_meta_matrix_v20(sub[:, held], p0_oof[held], meta_ctx[fh.name]) - mu) / sd
+        Xev = (build_fn(sub[:, held], p0_oof[held], meta_ctx[fh.name]) - mu) / sd
         pred_h = np.clip(p0_oof[held].ravel() + (Xev @ beta), 0.0, 18.0).reshape(HORIZON, N_STORES, N_FAMILIES)
         for fi in range(N_FAMILIES):
             if fam_mask[fi]:
                 out[held, :, :, fi] = pred_h[:, :, fi]
 
     Xga = np.stack([oof_stack[i][op3] for i in range(M)], axis=1)
-    wga = fit_capped_simplex_weights(Xga, y_log[op3], c3_mask, c3_cap=c3_cap, reg=1e-4)
-    act_all = [i for i in range(M) if wga[i] > min_weight]
+    wga = fit_capped_simplex_weights(Xga, y_log[op3], c3_mask, c3_cap=c3_cap, reg=sel_reg)
+    act_all_set = {i for i in range(M) if wga[i] > min_weight} | force_set
+    if s1_excl_set:
+        s1_a_idx = [i for i in range(M) if i not in s1_excl_set]
+        Xga_s1 = np.stack([oof_stack[i][op3] for i in s1_a_idx], axis=1)
+        w_s1_a = fit_capped_simplex_weights(Xga_s1, y_log[op3], c3_mask[s1_a_idx], c3_cap=c3_cap, reg=1e-4)
+        act_all_set |= {s1_a_idx[p] for p, wv in enumerate(w_s1_a) if wv > min_weight}
+    act_all = sorted(act_all_set)
     if len(act_all) < 2:
         act_all = list(np.argsort(wga)[-min(4, M):])
     sub_a = oof_stack[act_all]
     X_a_l, r_a_l = [], []
     for k in range(len(FOLDS_V11)):
         fk = FOLDS_V11[k]
-        Xk = build_meta_matrix_v20(sub_a[:, k], p0_oof[k], meta_ctx[fk.name])
+        Xk = build_fn(sub_a[:, k], p0_oof[k], meta_ctx[fk.name])
         mk = op3[k].ravel()
         X_a_l.append(Xk[mk])
         r_a_l.append((y_log[k] - p0_oof[k]).ravel()[mk])
@@ -184,12 +259,22 @@ def _run_capped_pruned_cond_ridge_lofo_v20(
     ra = np.concatenate(r_a_l, axis=0)
     mu_a = Xa.mean(axis=0)
     sd_a = np.maximum(Xa.std(axis=0), 1e-6)
+    if raw_main:
+        sd_a[: len(act_all)] = 1.0
     Xsa = (Xa - mu_a) / sd_a
-    beta_a = np.linalg.solve(Xsa.T @ Xsa + alpha * np.eye(Xsa.shape[1]), Xsa.T @ ra)
+    beta_a = _solve_aniso_huber_ridge(
+        Xsa, ra, len(act_all), alpha_main=alpha, alpha_inter=alpha_inter, huber_delta=huber_delta,
+        drop_noisy_inter=drop_noisy_inter, alpha_ctx=(2000.0 if raw_main else 0.0),
+    )
     cfg = {
         "alpha": float(alpha),
-        "meta_version": "v20",
+        "alpha_inter": float(alpha_inter if alpha_inter > 0.0 else alpha),
+        "huber_delta": float(huber_delta),
+        "drop_noisy_inter": bool(drop_noisy_inter),
+        "raw_main": bool(raw_main),
+        "meta_version": meta_version,
         "min_weight": float(min_weight),
+        "sel_reg": float(sel_reg),
         "active_indices": [int(i) for i in act_all],
         "exclude_school": True,
         "mu": mu_a.tolist(),
@@ -252,6 +337,12 @@ def main() -> None:
     parser.add_argument("--exclude", type=str, default="")
     parser.add_argument("--meta-version", choices=["auto", "v13", "v16", "v20"], default="auto")
     parser.add_argument("--meta-alpha", type=float, default=0.0, help="Optional fixed Meta-Ridge alpha (0=auto sweep)")
+    parser.add_argument("--meta-alpha-inter", type=float, default=0.0, help="Optional anisotropic L2 alpha for 2nd-order regime interactions (0=isotropic)")
+    parser.add_argument("--meta-huber-delta", type=float, default=0.0, help="Optional Huber IRLS delta inside nested Meta-Ridge training (0=exact L2)")
+    parser.add_argument("--meta-force-models", type=str, default="", help="Comma-separated orthogonal paradigm models kept active in Stage-2 Meta-Ridge")
+    parser.add_argument("--meta-drop-noisy-inter", action="store_true", help="Prune noisy diff*is_sparse and diff*is_weekend interaction blocks")
+    parser.add_argument("--meta-raw-main", action="store_true", help="Regularize Stage-2 main model diffs in raw weight units instead of standardized units")
+    parser.add_argument("--meta-force-s1", action="store_true", help="Keep all Stage-1 active models inside Stage-2 Meta-Ridge active set")
     parser.add_argument("--extra-dirs", type=str, default="", help="Comma-separated extra subdirs under data/processed/ (e.g. v21)")
     parser.add_argument("--version", type=str, default="v20", help="Manifest version tag")
     parser.add_argument("--school-max-rmsle", type=float, default=0.50105, help="Max F4_SCH allowed for SCHOOL routing")
@@ -259,6 +350,8 @@ def main() -> None:
     parser.add_argument("--school-lock-legacy", action="store_true", help="Restrict SCHOOL selector pool to v11..v15 models so new 32f models never disturb safe v20 SCHOOL")
     parser.add_argument("--force-global", action="store_true", help="Keep global_simplex in Stage 1 (skip horizon/cluster simplex)")
     parser.add_argument("--simplex-reg", type=float, default=1e-4, help="L2 diversity regularization on Stage-1 global simplex weights")
+    parser.add_argument("--meta-sel-reg", type=float, default=1e-4, help="L2 diversity regularization for Stage-2 Meta-Ridge active_indices selection")
+    parser.add_argument("--stage1-exclude", type=str, default="", help="Comma-separated models excluded from Stage-1 simplex (kept available for Stage-2 Meta-Ridge)")
     parser.add_argument("--out", type=str, default=str(REPORTS_DIR / "ensemble_summary_v20.json"))
     parser.add_argument("--oof-out", type=str, default=str(V20_DIR / "oof_ensemble_v20.npy"))
     parser.add_argument("--quiet-models", action="store_true")
@@ -298,7 +391,17 @@ def main() -> None:
     m32[panel.school_idx] = False
 
     print(f"\n================ v20 STAGE 1: SIMPLEX COMPARISON (C3 <= {args.c3_cap:.2f}) ================")
-    g_oof, g_w = _nested_capped_global_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg=args.simplex_reg, fam_mask=m32)
+    s1_excl = {s.strip() for s in args.stage1_exclude.split(",") if s.strip()}
+    if s1_excl:
+        s1_idx = [i for i, n in enumerate(names) if n not in s1_excl]
+        g_oof, g_w_sub = _nested_capped_global_simplex(
+            oof_stack[s1_idx], y_log, opened, c3_mask[s1_idx], c3_cap=args.c3_cap, reg=args.simplex_reg, fam_mask=m32
+        )
+        g_w = np.zeros(len(names), dtype=np.float64)
+        for pos, orig_i in enumerate(s1_idx):
+            g_w[orig_i] = g_w_sub[pos]
+    else:
+        g_oof, g_w = _nested_capped_global_simplex(oof_stack, y_log, opened, c3_mask, c3_cap=args.c3_cap, reg=args.simplex_reg, fam_mask=m32)
     m_g = evaluate_oof_v11(g_oof, panel, label="v20_global_simplex_32f")
     best_32 = _eval_32f_v15(g_oof, y_log, opened, panel.school_idx)
     c3_sum = float(g_w[c3_mask].sum())
@@ -395,11 +498,17 @@ def main() -> None:
         mv_list = (("v13", build_meta_context_v13(panel)),)
 
     alphas_sweep = (float(args.meta_alpha),) if args.meta_alpha > 0.0 else (2000.0, 3500.0, 5000.0, 8000.0, 12000.0)
+    force_names = {s.strip() for s in args.meta_force_models.split(",") if s.strip()}
+    force_idx = sorted({i for i, n in enumerate(names) if n in force_names})
+    s1_excl_idx = [i for i, n in enumerate(names) if n in s1_excl] if args.meta_force_s1 else None
     for mv, mctx in mv_list:
         for alpha in alphas_sweep:
             mr_oof, mr_cfg = _run_capped_pruned_cond_ridge_lofo_v20(
                 oof_stack, p0_oof.astype(np.float64), y_log, opened, mctx, c3_mask, args.c3_cap,
-                alpha=alpha, fam_mask=m32, meta_version=mv, min_weight=0.002,
+                alpha=alpha, fam_mask=m32, meta_version=mv, min_weight=0.002, sel_reg=args.meta_sel_reg,
+                alpha_inter=args.meta_alpha_inter, huber_delta=args.meta_huber_delta, force_indices=force_idx,
+                drop_noisy_inter=args.meta_drop_noisy_inter, raw_main=args.meta_raw_main,
+                stage1_exclude_indices=s1_excl_idx,
             )
             m_mr = evaluate_oof_v11(mr_oof, panel, label=f"pruned_ridge_{mv}_alpha={alpha:g}")
             s32 = _eval_32f_v15(mr_oof, y_log, opened, panel.school_idx)
