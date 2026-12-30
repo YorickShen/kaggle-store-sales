@@ -93,7 +93,7 @@ flowchart TD
    - **33 品类独立多尺度递归树（`pf_lgb_ar_basket`）**：彻底打破全局池化中头部高频品类（`DAIRY`）与尾部间歇品类（`LINGERIE/HARDWARE`）的梯度冲突，以极低残差相关性（`corr32 = 0.9726`）贡献 `+11.9%` 净权重。
 2. **20 维严格因果购物篮促销溢出特征（`src/features_basket_v20.py`）**：
    - 测试集已知所有 33 个品类的同步促销排期 `onpromotion`。我们在 `< cutoff` 营业门店日上拟合 6 维主成分（PCA/SVD）+ 5 大引流品类（生鲜/饮料/日杂/清洁/乳品）促销水平与 14 天因果增量 + 4 维门店汇总，量化“主品类大促带动全店客流外溢”的零售物理规律。
-3. **各向异性精确 L2 条件 Meta-Ridge 与线性权重条件数控制（`src/ensemble_v20.py`）**：
+3. **各向异性精确 L2 条件 Meta-Ridge 与线性权重条件数控制（`src/ensemble.py`）**：
    - Stage-2 在活跃模型子集上构造 5 组条件交互特征（预测步长 `h_norm`、是否促销 `is_promo`、是否稀疏 `is_sparse`、销量水平 `level_z`、是否周末 `is_weekend`），并对主项与二阶交互项施加**各向异性 L2 正则**（`alpha_main = 2000`、`alpha_inter = 30000`、`huber_delta = 0.0` 精确匹配 RMSLE 条件期望），使交互项权重范数从 `0.0393` 压降至 `0.0256`。
    - **关键线性代数诊断**：通过精确展开等效线性权重
      $$w_{\text{eff}, m} = \left(1 - \sum_{j} b_j\right) w_{1, m} + b_m, \quad \sum_{m} w_{\text{eff}, m} \equiv 1$$
@@ -112,46 +112,40 @@ flowchart TD
 
 ---
 
-## 四、项目目录结构（整理后）
+## 四、极简项目目录结构（仅保留生成最佳分数 `0.36656` 所需核心文件）
+
+为消除冗余，已将历史 `ensemble_v11..v20.py` 链条合并为单一自包含的 [`src/ensemble.py`](src/ensemble.py)，并移除过时的 `archive/`、`notebooks/` 与旧版报告/图表（所有历史版本训练脚本与中间实验均可从 Git 提交 `10a8d9e` 随时完整找回）。
 
 ```text
 store-sales/
 ├── README.md                              # 项目中文总说明、演进曲线与算法详解（本文件）
-├── AGENTS.md                              # 自动化科研工作区规范与活跃代码白名单
+├── AGENTS.md                              # 工作区规范与极简结构说明
 ├── requirements.txt                       # Python 依赖清单
-├── src/                                   # 活跃可复现源码（详见 src/README.md）
-│   ├── README.md                          # 中文源码架构导览与依赖说明
-│   ├── cv_v11.py                          # 不可变 6 折验证裁判与统一产物规范
-│   ├── promo_imputer_v11.py               # 因果神经网络促销异常修补器
-│   ├── features_v12~v18.py                # 共享因果特征包（客流/分位数/发薪/促销跃迁）
+├── src/                                   # 仅保留 10 个零冗余核心文件（全部支撑 v24_l2_aniso）
+│   ├── __init__.py
+│   ├── cv_v11.py                          # 不可变 6 折时间序列验证裁判与产物规范
+│   ├── promo_imputer_v11.py               # 因果神经网络促销异常修补（修复 2017-08-16）
+│   ├── features_v12.py                    # 共享因果特征包与 Stage-1 客流预测器
+│   ├── features_v14.py                    # 发薪时钟客流残差编码与促销弹性
 │   ├── features_basket_v20.py             # 20 维因果跨品类购物篮促销溢出特征
 │   ├── open_prob_v19.py                   # 严格因果门店营业概率估计
-│   ├── train_chronos*.py / train_tsfm_v16.py        # 范式 1：三机构零样本 TSFM
-│   ├── train_residual_xgb_tfm3_v24.py / *_cat_*.py  # 范式 2：TimesFM-3.0 零门控残差树
-│   ├── train_pf_lgb_ar_v20.py                       # 范式 3：33 品类独立递归 LightGBM
-│   ├── train_panel_nn_*.py / train_tabm_*.py        # 范式 4：联合面板神经网络 / TabM
-│   ├── train_gbdt_*.py / train_hurdle2s_cat_v22.py  # 范式 5：经典滚动 / Hurdle GBDT
-│   ├── ensemble_v20.py                    # 最终冠军 4 阶段多层 Stacking 主引擎
+│   ├── ensemble.py                        # 统一 4 阶段 Stacking 主引擎（原 v11..v20 合并）
 │   ├── make_submission.py                 # 唯一确定性 SHA256 校验推理与提交入口
-│   ├── plot_final_summary.py              # 一键重绘 v0.1→v24 曲线与冠军拆解图
-│   └── eda.py / shap_and_ablation.py      # 探索性分析与 TreeSHAP 经济弹性归因
+│   └── plot_final_summary.py              # 一键重绘 v0.1→v24 曲线与冠军架构拆解图
 ├── autoresearch/                          # 自动化科研控制面
 │   ├── judge_gate.py                      # 9 项硬门控评估脚本
-│   ├── memory.md                          # 完整认知缓存（已证实胜招与证伪死胡同）
+│   ├── memory.md                          # 认知缓存（已证实胜招与证伪死胡同）
 │   ├── program.md                         # 科研宪章与晋级标准
 │   └── results.tsv                        # 全历史实验台账（v11–v24）
-├── figures/                               # 12 张高清分析与总结图表
-│   ├── 01~10_*.png                        # EDA、地震冲击、日历发薪、TreeSHAP 经济归因
+├── figures/                               # 仅保留 2 张最终高清总结图
 │   ├── 11_v01_to_v24_score_curve.png      # v0.1→v24 全程 LB 下降曲线与 CV-LB 联动图
 │   └── 12_v24_champion_architecture.png   # 冠军 v24_l2_aniso 多范式权重与 6 折对比图
-├── notebooks/                             # 01–06 交互式 EDA 与可解释性分析 Notebook
-├── reports/                               # 精简里程碑汇总 JSON、提交回执与 EDA/项目报告
+├── reports/                               # 仅保留最终冠军清单与双哈希回执
+│   ├── ensemble_summary_v24_l2_aniso.json
+│   └── submission_receipt_v24_l2_aniso.json
 ├── tests/                                 # 防泄漏与不可变裁判回归测试套件
 │   └── test_autoresearch_guards.py
-├── archive/                               # 已归档零引用历史脚本与早期报告（详见 archive/README.md）
-│   ├── legacy_src/                        # v0.1–v10 与淘汰实验脚本（34 个）
-│   └── legacy_reports/                    # 早期汇总与冗余回执（37 个）
-├── data/                                  # 原始官方 6 表与版本化缓存（.gitignore 忽略大文件）
+├── data/                                  # 原始官方 6 表与本地模型缓存（.gitignore 忽略大文件）
 └── submissions/                           # 本地提交 CSV（当前最佳：sub_v24_l2_aniso.csv）
 ```
 

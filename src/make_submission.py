@@ -113,15 +113,15 @@ def main() -> None:
         mc = manifest["meta_ridge_cfg"]
         ts_meta = test_stack[mc["active_indices"]] if mc.get("active_indices") is not None else test_stack
         if mc.get("meta_version") == "v20":
-            from src.ensemble_v20 import build_meta_context_v20, build_meta_matrix_v20
+            from src.ensemble import build_meta_context_v20, build_meta_matrix_v20
             meta_ctx = build_meta_context_v20(panel)["TEST"]
             X_te = build_meta_matrix_v20(ts_meta, pred_log, meta_ctx)
         elif mc.get("meta_version") == "v16":
-            from src.ensemble_v16 import build_meta_context_v16, build_meta_matrix_v16
+            from src.ensemble import build_meta_context_v16, build_meta_matrix_v16
             meta_ctx = build_meta_context_v16(panel)["TEST"]
             X_te = build_meta_matrix_v16(ts_meta, pred_log, meta_ctx)
         else:
-            from src.ensemble_v13 import build_meta_context_v13, build_meta_matrix
+            from src.ensemble import build_meta_context_v13, build_meta_matrix
             meta_ctx = build_meta_context_v13(panel)["TEST"]
             X_te = build_meta_matrix(ts_meta, pred_log, meta_ctx)
         mu = np.asarray(mc["mu"], dtype=np.float64)
@@ -138,7 +138,7 @@ def main() -> None:
 
     # Optional v15 promo-split conditional Ridge meta-stacker
     if manifest.get("use_promo_split_ridge") and manifest.get("promo_split_ridge_cfg") is not None:
-        from src.ensemble_v13 import build_meta_context_v13, build_meta_matrix
+        from src.ensemble import build_meta_context_v13, build_meta_matrix
         from src.features_v12 import load_promos_v12
         pc = manifest["promo_split_ridge_cfg"]
         meta_ctx = build_meta_context_v13(panel)["TEST"]

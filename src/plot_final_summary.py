@@ -189,8 +189,9 @@ def _paradigm_of(name: str) -> str:
 def plot_champion_architecture() -> Path:
     """绘制 figures/12_v24_champion_architecture.png。"""
     m24 = json.loads((REPORTS_DIR / "ensemble_summary_v24_l2_aniso.json").read_text(encoding="utf-8"))
-    m20 = json.loads((REPORTS_DIR / "ensemble_summary_v20.json").read_text(encoding="utf-8"))
-    m16 = json.loads((REPORTS_DIR / "ensemble_summary_v16.json").read_text(encoding="utf-8"))
+    # 内联 v16 与 v20 历史里程碑逐折对照分数，使绘图脚本仅依赖冠军清单即可独立运行
+    f16 = [0.37144, 0.36172, 0.37757, 0.37391, 0.39005, 0.37433]
+    f20 = [0.37111, 0.36083, 0.37714, 0.37257, 0.38968, 0.37421]
 
     models = m24["models"]
     gw = np.asarray(m24["global_weights"], dtype=np.float64)
@@ -281,8 +282,6 @@ def plot_champion_architecture() -> Path:
         fo = rep["metrics"]["folds_open"]
         return [fo["F1"], fo["F2"], fo["F3"], fo["F4"], rep["metrics"]["s15_open"], rep["metrics"]["s16_open"]]
 
-    f16 = _fold_vals(m16)
-    f20 = _fold_vals(m20)
     f24 = _fold_vals(m24)
     xf = np.arange(len(fold_keys))
     w = 0.25
