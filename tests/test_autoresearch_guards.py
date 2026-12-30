@@ -13,7 +13,7 @@ SKILL_SCRIPTS = Path("D:/skill/kaggle-autoresearch/scripts")
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.cv_v11 import FOLDS_V11, N_DAYS, TEST_FOLD_V11, evaluate_oof_v11, load_panel_v11  # noqa: E402
+from src.cv import FOLDS_V11, N_DAYS, TEST_FOLD_V11, evaluate_oof_v11, load_panel_v11  # noqa: E402
 
 
 def test_immutable_cv_invariants() -> None:
@@ -28,7 +28,7 @@ def test_immutable_cv_invariants() -> None:
 
 
 def test_v16_champion_oof_reproduces_metrics() -> None:
-    v16_oof_path = PROJECT_ROOT / "data" / "processed" / "v16" / "oof_ensemble_v16.npy"
+    v16_oof_path = PROJECT_ROOT / "data" / "processed" / "oof_ensemble_base.npy"
     assert v16_oof_path.exists(), "Expected v16 champion OOF file"
     panel = load_panel_v11(verify_dates=True)
     oof = np.load(v16_oof_path)

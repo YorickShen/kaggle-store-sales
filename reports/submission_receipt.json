@@ -98,7 +98,7 @@
     "nn_panel_factor_v11": "f7c5f588265a20bffb1e50d7a6ea4e6ebca3c1cdf004bea0df0be263bb322045",
     "gbdt_xgb_hurdle_v11": "1cc75750d3b5c047cdd56cb62c9b861c38854fd1e71e53a5a8868ddd9c766590"
   },
-  "output_path": "submissions\\sub_v24_l2_aniso.csv",
+  "output_path": "submissions\\submission.csv",
   "output_sha256": "688ab69d7de48a25f102880221b84474d4837000a25ccdf3e7c6060cd8af9d5b",
   "rows": 28512,
   "test_sales_mean": 440.9326,

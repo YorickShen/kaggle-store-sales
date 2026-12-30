@@ -1,10 +1,10 @@
 """生成从 v0.1 到 v24 最佳冠军（Public LB 0.36656）的高清中文总结图表。
 
 输出图表（300 DPI，自动适配 Windows 中文字体 Microsoft YaHei / SimHei）：
-  1. `figures/11_v01_to_v24_score_curve.png`：
+  1. `figures/score_progression.png`：
      - 左图：v0.1 → v24 全程 Public LB 下降曲线（0.43277 → 0.36656），标注三大演进阶段与核心算法跃迁；
      - 右图：v11 → v24 严格无泄漏 6 折 CV（F4_all33 / All6_open）与 Public LB 联动放大曲线，标注正向突破与反面消融教训。
-  2. `figures/12_v24_champion_architecture.png`：
+  2. `figures/champion_architecture.png`：
      - 左图：冠军 `v24_l2_aniso`（LB 0.36656）20 个活跃模型的精确 Stage-2 等效权重 `W_EFF` 分布（按五大正交范式着色）；
      - 右上：五大正交建模范式净权重占比汇总；
      - 右下：`v16`（0.36717）vs `v20`（0.36679）vs `v24_l2_aniso`（0.36656）在全部 6 折（F1–F4, S15, S16）的逐折 RMSLE 对比。
@@ -47,7 +47,7 @@ def _configure_style() -> None:
 
 
 def plot_score_curve() -> Path:
-    """绘制 figures/11_v01_to_v24_score_curve.png。"""
+    """绘制 figures/score_progression.png。"""
     # 1. 全程里程碑（均取自 Kaggle 实测提交日志，严格单调/关键节点）
     macro_labels = [
         "v0.1\n基线", "v0.2\n经贸特征", "v0.3\n日历滞后", "v0.4\nGPU混合",
@@ -168,7 +168,7 @@ def plot_score_curve() -> Path:
     ax2.legend(loc="upper right", fontsize=8.2, framealpha=0.95)
 
     plt.tight_layout(rect=[0, 0.01, 1, 0.93])
-    out_path = FIGURES_DIR / "11_v01_to_v24_score_curve.png"
+    out_path = FIGURES_DIR / "score_progression.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     return out_path
@@ -187,8 +187,8 @@ def _paradigm_of(name: str) -> str:
 
 
 def plot_champion_architecture() -> Path:
-    """绘制 figures/12_v24_champion_architecture.png。"""
-    m24 = json.loads((REPORTS_DIR / "ensemble_summary_v24_l2_aniso.json").read_text(encoding="utf-8"))
+    """绘制 figures/champion_architecture.png。"""
+    m24 = json.loads((REPORTS_DIR / "ensemble_summary.json").read_text(encoding="utf-8"))
     # 内联 v16 与 v20 历史里程碑逐折对照分数，使绘图脚本仅依赖冠军清单即可独立运行
     f16 = [0.37144, 0.36172, 0.37757, 0.37391, 0.39005, 0.37433]
     f20 = [0.37111, 0.36083, 0.37714, 0.37257, 0.38968, 0.37421]
@@ -304,7 +304,7 @@ def plot_champion_architecture() -> Path:
     ax_rb.legend(loc="upper left", fontsize=8.2, framealpha=0.95)
 
     fig.subplots_adjust(left=0.16, right=0.98, top=0.88, bottom=0.09, wspace=0.28, hspace=0.38)
-    out_path = FIGURES_DIR / "12_v24_champion_architecture.png"
+    out_path = FIGURES_DIR / "champion_architecture.png"
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     return out_path

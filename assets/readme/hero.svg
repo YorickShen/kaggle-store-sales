@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 326" width="100%" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Kaggle Store Sales — Time Series Forecasting</title>
+  <desc id="hero-desc">Research repository for leak-free multi-paradigm forecasting on Corporación Favorita retail data. Public LB RMSLE improved from 0.43277 to 0.36656 (#347 / 1,370).</desc>
+
+  <!-- Paper canvas -->
+  <rect x="0" y="0" width="1200" height="326" rx="12" fill="#FAFBFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Subtle research coordinate grid (right half only, quiet motif) -->
+  <g stroke="#E5E9F0" stroke-width="1">
+    <line x1="760" y1="36" x2="760" y2="290"/>
+    <line x1="860" y1="36" x2="860" y2="290"/>
+    <line x1="960" y1="36" x2="960" y2="290"/>
+    <line x1="1060" y1="36" x2="1060" y2="290"/>
+    <line x1="1156" y1="36" x2="1156" y2="290"/>
+    <line x1="740" y1="90" x2="1156" y2="90"/>
+    <line x1="740" y1="150" x2="1156" y2="150"/>
+    <line x1="740" y1="210" x2="1156" y2="210"/>
+    <line x1="740" y1="270" x2="1156" y2="270"/>
+  </g>
+
+  <!-- Left editorial vertical hairline -->
+  <line x1="56" y1="42" x2="56" y2="284" stroke="#0F172A" stroke-width="3"/>
+
+  <!-- Top eyebrow metadata -->
+  <text x="80" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#475569" letter-spacing="1.2">TECHNICAL REPORT &amp; CODE · KAGGLE STORE SALES</text>
+
+  <!-- Main Title -->
+  <text x="80" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="44" font-weight="700" fill="#0F172A">Store Sales Forecasting</text>
+
+  <!-- Subtitle (research one-liner) -->
+  <text x="80" y="172" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="22" fill="#334155">Causal Feature Engineering &amp; Multi-Paradigm Stacking</text>
+  <text x="80" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" fill="#64748B">严格无泄漏 · 6 折时间序列验证 · 五范式正交融合</text>
+
+  <!-- Bottom hairline & compact factual stats -->
+  <line x1="80" y1="234" x2="690" y2="234" stroke="#CBD5E1" stroke-width="1.2"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="80" y="264" font-size="24" font-weight="700" fill="#0F172A">0.36656</text>
+    <text x="80" y="286" font-size="18" fill="#64748B">Public LB</text>
+
+    <text x="236" y="264" font-size="24" font-weight="700" fill="#0F172A">#347</text>
+    <text x="236" y="286" font-size="18" fill="#64748B">/ 1,370 teams</text>
+
+    <text x="410" y="264" font-size="24" font-weight="700" fill="#B45309">−0.06621</text>
+    <text x="410" y="286" font-size="18" fill="#64748B">vs. baseline</text>
+
+    <text x="580" y="264" font-size="24" font-weight="700" fill="#0F172A">72</text>
+    <text x="580" y="286" font-size="18" fill="#64748B">logged runs</text>
+  </g>
+
+  <!-- Right panel: real Public LB trajectory sparkline (v0.1 -> v24) -->
+  <rect x="740" y="42" width="416" height="238" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="762" y="70" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#334155">RMSLE TRAJECTORY (v0.1 → v24)</text>
+
+  <!-- Y reference lines inside card -->
+  <line x1="762" y1="98" x2="1134" y2="98" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4"/>
+  <line x1="762" y1="166" x2="1134" y2="166" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4"/>
+  <line x1="762" y1="234" x2="1134" y2="234" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,4"/>
+
+  <text x="762" y="92" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#94A3B8">0.433</text>
+  <text x="762" y="256" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#94A3B8">0.366</text>
+
+  <!-- Real normalized LB points: 0.43277, 0.42244, 0.40496, 0.40021, 0.37144, 0.37029, 0.36858, 0.36815, 0.36725, 0.36706, 0.36679, 0.36656 -->
+  <!-- x: 785..1115 (step 30), y: map 0.435->100, 0.365->236 -->
+  <polyline fill="none" stroke="#0F172A" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"
+    points="785,104 815,124 845,158 875,168 905,223 935,226 965,229 995,230 1025,232 1055,232 1085,233 1115,233"/>
+
+  <!-- Subtle area under curve -->
+  <polygon fill="#0F172A" fill-opacity="0.05"
+    points="785,104 815,124 845,158 875,168 905,223 935,226 965,229 995,230 1025,232 1055,232 1085,233 1115,233 1115,238 785,238"/>
+
+  <!-- Key anchor dots -->
+  <circle cx="785" cy="104" r="5" fill="#64748B"/>
+  <circle cx="905" cy="223" r="5" fill="#B45309"/>
+  <circle cx="1115" cy="233" r="6.5" fill="#B45309" stroke="#FFFFFF" stroke-width="2"/>
+
+  <!-- Crisp annotations -->
+  <text x="802" y="109" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#475569">v0.1 · 0.43277</text>
+  <text x="918" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="600" fill="#B45309" text-anchor="start">08-16 修复</text>
+  <text x="1115" y="262" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#0F172A" text-anchor="end">v24 · 0.36656</text>
+</svg>

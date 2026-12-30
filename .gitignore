@@ -4,6 +4,8 @@ data/raw/*.zip
 data/processed/*.parquet
 data/processed/*.csv
 data/processed/*.npz
+data/processed/*.npy
+data/processed/models/
 data/processed/v11/
 data/processed/v12/
 data/processed/v13/

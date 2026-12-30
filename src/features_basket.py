@@ -10,7 +10,7 @@
 输出张量形状：`(cutoff + HORIZON, N_STORES, 20)`，dtype=`float32`。
 
 运行反事实零泄漏自测：
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.features_basket_v20 --self-test
+  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.features_basket --self-test
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import numpy as np
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     FOLDS_V11,
     HORIZON,
     N_FAMILIES,
@@ -33,7 +33,7 @@ from src.cv_v11 import (
     PanelV11,
     load_panel_v11,
 )
-from src.features_v12 import load_promos_v12
+from src.features import load_promos_v12
 
 TRAFFIC_DRIVERS: tuple[str, ...] = (
     "PRODUCE",

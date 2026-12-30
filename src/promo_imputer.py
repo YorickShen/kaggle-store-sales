@@ -25,7 +25,7 @@ from torch import nn
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     ALL_FOLDS_AND_TEST,
     HORIZON,
     V11_DIR,

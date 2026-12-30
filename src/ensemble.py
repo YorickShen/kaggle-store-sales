@@ -10,7 +10,7 @@
 
 冠军复现命令（`v24_l2_aniso`, LB `0.36656`）：
   D:\miniconda3\envs\store-sales\python.exe -u -m src.ensemble --version v24_l2_aniso ^
-      --extra-dirs v21,v22,v24 --out reports/ensemble_summary_v24_l2_aniso.json ^
+      --extra-dirs v21,v22,v24 --out reports/ensemble_summary.json ^
       --oof-out data/processed/v24/oof_ensemble_v24_l2_aniso.npy ^
       --exclude gbdt_xgb_recursive_basket_v21,nn_hurdle_store_basket_v21,pf_cat_ar_basket_v21,pf_lgb_ar_v19,pf_lgb_direct_v20,pf_xgb_ar_v19,pf_xgb_ar_v20,res_cat_tfm3_basket_v20,res_cat_tfm3_zgate_v18,res_lgb_tfm3_basket_v21,res_lgb_tfm3_zgate_v19,res_lgb_tfm3_zgate_v20,res_tabm_tfm3_zgate_v19,tsfm_chronos3_large_ctx512_v17,tsfm_chronos3_large_store1k_v21,res_cat_tfm3_d7_v24,res_xgb_d5_tfm3_basket_v24,nn_count_hurdle_basket_8s_v24,nn_count_hurdle_basket_s2_v24 ^
       --stage1-exclude res_xgb_tfm3_basket_v24 --force-global --school-lock-legacy ^
@@ -34,7 +34,7 @@ from scipy.optimize import minimize
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     ALL_FOLDS_AND_TEST,
     DATA_PROCESSED_DIR,
     FOLDS_V11,
@@ -49,10 +49,10 @@ from src.cv_v11 import (
     load_panel_v11,
     sha256_file,
 )
-from src.features_basket_v20 import compute_causal_basket_promos
-from src.features_v12 import load_promos_v12
-from src.features_v14 import compute_payday_clock_tx_te
-from src.open_prob_v19 import predict_open_probability
+from src.features_basket import compute_causal_basket_promos
+from src.features import load_promos_v12
+from src.features_payday import compute_payday_clock_tx_te
+from src.open_prob import predict_open_probability
 
 # 版本化模型缓存目录（仅用于读取本地已训练的 40 个 `.npz` 预测包）
 V12_DIR = DATA_PROCESSED_DIR / "v12"
@@ -354,12 +354,23 @@ def _eval_32f_v15(oof: np.ndarray, y_log: np.ndarray, opened: np.ndarray, sch_id
 
 def build_meta_context_v13(panel) -> dict[str, dict[str, np.ndarray]]:
     """Strictly causal per-fold & TEST context arrays for conditional Ridge meta-learner."""
+    from src.features import compute_eb_velocity_and_ets
+
     ctx = {}
     for fs in ALL_FOLDS_AND_TEST:
         cut = fs.cutoff
-        ff = np.load(V13_DIR / f"feats_{fs.name}.npz")
-        ebv = ff["eb_vel"][cut].astype(np.float64)  # (54, 33)
-        q50 = ff["q50_28"][cut].astype(np.float64)  # (54, 33)
+        ff_path = V13_DIR / f"feats_{fs.name}.npz"
+        if ff_path.is_file():
+            ff = np.load(ff_path)
+            ebv = ff["eb_vel"][cut].astype(np.float64)  # (54, 33)
+            q50 = ff["q50_28"][cut].astype(np.float64)  # (54, 33)
+        else:
+            eb_all, _ = compute_eb_velocity_and_ets(panel, cut)
+            ebv = eb_all[cut].astype(np.float16).astype(np.float64)
+            lo28 = max(0, cut - 28)
+            log_c = np.log1p(np.clip(panel.raw_sales[lo28:cut], 0.0, None)).astype(np.float64)
+            z_nan = np.where(panel.opened[lo28:cut, :, None], log_c, np.nan)
+            q50 = np.nan_to_num(np.nanquantile(z_nan, 0.50, axis=0), nan=0.0).astype(np.float16).astype(np.float64)
         promos_h = load_promos_v12(panel, fs.name)[fs.val_start : fs.val_end + 1]
         is_promo = (promos_h > 0.0).astype(np.float64)
 

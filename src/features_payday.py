@@ -37,7 +37,7 @@ import pandas as pd
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     ALL_FOLDS_AND_TEST,
     DATA_PROCESSED_DIR,
     HORIZON,
@@ -46,7 +46,7 @@ from src.cv_v11 import (
     PanelV11,
     load_panel_v11,
 )
-from src.features_v12 import load_promos_v12
+from src.features import load_promos_v12
 
 V14_DIR = DATA_PROCESSED_DIR / "v14"
 

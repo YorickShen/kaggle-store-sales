@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only judge & hardened promotion gate wrapping src/cv_v11.py for Store Sales v18+.
+"""Read-only judge & hardened promotion gate wrapping src/cv.py for Store Sales v18+.
 
 Hardened after the v17 LB postmortem (LB 0.36717 -> 0.36745) with 5 anti-fake-gain gates:
   1. Dual test-proximal fold non-regression (F4 and S16 must NOT degrade behind S15 gains)
@@ -33,7 +33,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.cv_v11 import (  # noqa: E402
+from src.cv import (  # noqa: E402
     FOLDS_V11,
     HORIZON,
     N_FAMILIES,

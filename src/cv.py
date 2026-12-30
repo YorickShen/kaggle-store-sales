@@ -29,7 +29,7 @@ DATA_RAW_DIR = PROJECT_ROOT / "data" / "raw"
 DATA_PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 V11_DIR = DATA_PROCESSED_DIR / "v11"
 REPORTS_DIR = PROJECT_ROOT / "reports"
-PANEL_NPZ_PATH = DATA_PROCESSED_DIR / "panel_tensors_v10.npz"
+PANEL_NPZ_PATH = DATA_PROCESSED_DIR / "panel_tensors.npz"
 
 HORIZON = 16
 N_STORES = 54

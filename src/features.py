@@ -40,7 +40,7 @@ import pandas as pd
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     ALL_FOLDS_AND_TEST,
     DATA_PROCESSED_DIR,
     FOLDS_V11,
@@ -55,7 +55,7 @@ from src.cv_v11 import (
 )
 
 V12_DIR = DATA_PROCESSED_DIR / "v12"
-PROMO_CACHE_V12 = V12_DIR / "promos_v12.npz"
+PROMO_CACHE_V12 = DATA_PROCESSED_DIR / "promos.npz"
 SHARED_FEATS_PATH = V12_DIR / "shared_feats_v12.npz"
 
 STAPLE_NAMES = ("GROCERY I", "BEVERAGES", "PRODUCE", "DAIRY", "CLEANING")

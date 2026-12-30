@@ -21,7 +21,7 @@ import numpy as np
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     DATA_PROCESSED_DIR,
     FOLDS_V11,
     HORIZON,
@@ -131,7 +131,7 @@ def _dual_self_test(panel: PanelV11) -> None:
 
 
 def _eval_on_v18(panel: PanelV11) -> None:
-    v18 = np.load(DATA_PROCESSED_DIR / "v18" / "oof_ensemble_v18.npy").astype(np.float32)
+    v18 = np.load(DATA_PROCESSED_DIR / "oof_ensemble_open_ref.npy").astype(np.float32)
     m_base = evaluate_oof_v11(v18, panel, label="v18_raw", verbose=True)
     v18_p = v18.copy()
     for f in FOLDS_V11:

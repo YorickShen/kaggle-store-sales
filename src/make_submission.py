@@ -9,9 +9,9 @@
 
 使用示例（复现 `v24_l2_aniso` 冠军 `0.36656`）：
   D:\\miniconda3\\envs\\store-sales\\python.exe -m src.make_submission ^
-      --manifest reports/ensemble_summary_v24_l2_aniso.json ^
-      --out submissions/sub_v24_l2_aniso.csv ^
-      --receipt reports/submission_receipt_v24_l2_aniso.json
+      --manifest reports/ensemble_summary.json ^
+      --out submissions/submission_best.csv ^
+      --receipt reports/submission_receipt.json
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ import pandas as pd
 if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.cv_v11 import (
+from src.cv import (
     DATA_PROCESSED_DIR,
     DATA_RAW_DIR,
     HORIZON,
@@ -94,7 +94,7 @@ def main() -> None:
         for bi, (lo, hi) in enumerate(manifest["horizon_bands"]):
             pred_log[lo:hi] = np.tensordot(hw[bi], test_stack[:, lo:hi], axes=(0, 0))
     elif mode == "promo_simplex" and manifest.get("promo_weights") is not None:
-        from src.features_v12 import load_promos_v12
+        from src.features import load_promos_v12
         pw = np.asarray(manifest["promo_weights"], dtype=np.float64)
         p_test = load_promos_v12(panel, "TEST")[1688:1704] > 0.0
         pred_log = np.zeros((HORIZON, N_STORES, N_FAMILIES), dtype=np.float64)
@@ -139,7 +139,7 @@ def main() -> None:
     # Optional v15 promo-split conditional Ridge meta-stacker
     if manifest.get("use_promo_split_ridge") and manifest.get("promo_split_ridge_cfg") is not None:
         from src.ensemble import build_meta_context_v13, build_meta_matrix
-        from src.features_v12 import load_promos_v12
+        from src.features import load_promos_v12
         pc = manifest["promo_split_ridge_cfg"]
         meta_ctx = build_meta_context_v13(panel)["TEST"]
         X_te = build_meta_matrix(test_stack, pred_log, meta_ctx)
@@ -194,7 +194,7 @@ def main() -> None:
 
     # Optional v19 nested payday-clock traffic OLS micro-calibration
     if manifest.get("use_payday_tx_cal") and manifest.get("payday_tx_cfg") is not None:
-        from src.features_v14 import compute_payday_clock_tx_te
+        from src.features_payday import compute_payday_clock_tx_te
         pc_tx = manifest["payday_tx_cfg"]
         gamma_tx = float(pc_tx["gamma"])
         beta_tx = float(pc_tx["beta"])
@@ -266,7 +266,7 @@ def main() -> None:
 
     # Optional v19 causal store open probability multiplier
     if manifest.get("use_open_prob"):
-        from src.open_prob_v19 import predict_open_probability
+        from src.open_prob import predict_open_probability
         op_p = predict_open_probability(panel, cutoff=1688, run_lengths=True)
         pred_log = pred_log * op_p[:, :, None]
         print(f"[make_submission] Applied causal predict_open_probability (min={float(op_p.min()):.4f})")
@@ -319,7 +319,7 @@ def main() -> None:
 
     # Optional CV-gated ultra-sparse promo==0 scaling
     if manifest.get("use_sparse_nonpromo_cal") and manifest.get("sparse_cal_cfg"):
-        from src.features_v12 import load_promos_v12
+        from src.features import load_promos_v12
         cfg = manifest["sparse_cal_cfg"]
         zthresh = float(cfg["zero_thresh"])
         alpha = float(cfg["alpha"])
