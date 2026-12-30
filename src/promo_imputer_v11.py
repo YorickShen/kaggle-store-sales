@@ -1,15 +1,13 @@
-"""Step 2 (v11): Causal PyTorch Neural Promotion Schedule Imputer.
+"""严格因果 PyTorch 神经网络促销排期异常修补器（`promo_imputer_v11`）。
 
-For each fold cutoff (F1..F4, S15, S16, TEST):
-  1. Detects chain-wide anomalous promotion schedules (`unusual_schedule`: inflated total
-     AND abnormally collapsed cross-store variance relative to trailing 8 same-weekdays)
-     and isolated single-store missing blanks (`isolated_blanks`).
-  2. Trains a compact `SchedulePredictor` strictly on days `< cutoff` (no validation sales used!).
-  3. Reconstructs only the flagged `(day, store)` slices in the target horizon `[cutoff, cutoff+15]`.
-     Also scans historical days `[56, cutoff-1]` strictly using info `< cutoff` for clean history.
+针对每一验证折与测试折截断点（`F1..F4, S15, S16, TEST`），严格只使用 `< cutoff` 历史信息：
+  1. 自动检测全连锁异常促销排期（总量异常飙升且跨店方差异常坍塌，如测试集首日 `2017-08-16` 均值从
+     正常 `~9.0` 异常跳升至 `17.137`）以及孤立单店促销漏报空白（`isolated_blanks`）；
+  2. 仅在 `< cutoff` 历史数据上训练轻量级 `SchedulePredictor`（绝不使用任何未来销量）；
+  3. 仅重构被标记的异常 `(日期, 门店)` 切片（将 `2017-08-16` 修补为 `9.017`，完整保留 `2017-08-30` 真实峰值）。
 
-Caches per-fold repaired promotions to `data/processed/v11/promos_repaired_v11.npz`.
-Run with `D:\\miniconda3\\envs\\bupt_dl\\python.exe -m src.promo_imputer_v11`.
+运行命令（`bupt_dl` 环境）：
+  D:\\miniconda3\\envs\\bupt_dl\\python.exe -m src.promo_imputer_v11
 """
 
 from __future__ import annotations

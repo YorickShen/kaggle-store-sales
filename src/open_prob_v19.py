@@ -1,15 +1,12 @@
-"""H3 utility: Strictly causal store opening probability `predict_open_probability`.
+"""严格因果门店营业概率估计模块（`predict_open_probability`）。
 
-Pure NumPy utility testable in both `store-sales` and `bupt_dl`. Estimates the probability
-that store `s` is open on horizon day `cutoff + h` (`h=0..15`) strictly from `panel.opened[:cutoff]`,
-using trailing open/closed run lengths and empirical closure/reopening hazards.
+纯 NumPy 实现，仅利用截断点之前的门店营业记录 `panel.opened[:cutoff]`，通过连续营业/停业时长与
+经验停业/复工风险率估计未来第 `h` 天（`h=0..15`）的营业概率：
+  - 对长期稳定营业的健康门店严格返回 `1.0`（不做虚假收缩）；
+  - 仅对近期停业、爬坡新店或历史间歇闭店门店输出平滑概率 `< 1.0`。
 
-Returns `1.0` for stores with long unbroken open streaks (no spurious shrinkage on healthy stores)
-and smooth hazard `< 1.0` only for recently closed, ramping, or historically intermittent stores.
-
-Usage:
+反事实零泄漏自测：
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.open_prob_v19 --self-test
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.open_prob_v19 --eval-v18
 """
 
 from __future__ import annotations

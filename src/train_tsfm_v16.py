@@ -1,13 +1,13 @@
-"""Step 1b (v16): Non-Amazon Time-Series Foundation Models (Google TimesFM 3.0 & NX-AI TiRex).
+"""跨机构非 Amazon 零样本时序基础模型推理脚本（Google `TimesFM-3.0` 与 NX-AI `TiRex`）。
 
-Strictly causal, zero-leakage, quantile-expectation forecasting (NEVER median alone!):
-  - `--engine timesfm`: `google/timesfm-3.0-pytorch` (`TimesFM3Forecaster`) with NATIVE
-      * `past_only_covariates` (`[ltx_past, oil_past]`, strictly `< cutoff`)
-      * `past_future_covariates` (`[lpromo, p_lag1, wknd, eff_pd, hol_nat, hol_loc, hol_evt, bts, pte_tx]`,
-        strictly truncated at `cutoff + HORIZON`, NO `p_lead1` cliff!)
-  - `--engine tirex`: `NX-AI/TiRex` (xLSTM-based zero-shot foundation model, univariate on `log1p(sales)`).
+严格因果、零泄漏、分位数期望积分（绝不只取中位数以防零值坍缩）：
+  - `--engine timesfm`：Google `TimesFM-3.0`，原生输入历史协变量（`ltx_past, oil_past`，严格 `< cutoff`）
+    与已知未来协变量（9 维促销/日历/假期/开学/发薪时钟，无 `p_lead1` 断崖），也是整个残差学习体系
+    （`res_xgb / res_cat / res_tabm`）的零 Amazon 底座；
+  - `--engine tirex`：NX-AI `TiRex`（xLSTM 架构零样本基础模型），零值误差占比全场最低（`z_mse=0.165`），
+    在 Stage-2 Meta-Ridge 中提供极强的异构条件路由增益。
 
-Usage:
+运行命令（`bupt_dl` 环境）：
   D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_tsfm_v16 --engine timesfm --smoke-test
   D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_tsfm_v16 --engine tirex --smoke-test
 """

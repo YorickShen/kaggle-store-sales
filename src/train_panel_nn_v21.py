@@ -1,19 +1,16 @@
-"""Track 1A (v21_01, v21_02): Upgrade Legacy Panel HurdleNets with Basket Promos & Promo Transitions.
+"""联合面板离散计数分布神经网络与 HurdleNet 训练脚本（`v21–v24` PyTorch CUDA 模板）。
 
-Subclasses `StoreHistoryV15` to inject strictly causal, origin-exact features:
-  - `promo_trans_v18` (8 dims, `streak/gap` scaled `/5.0`): appended to END of per-series `x`
-    so `CountHurdleNetV15` and `HurdleNetV13` selector indices `[0, 1, 10, 13]` stay intact.
-  - `basket_v20` (20 dims, clipped `[-10, 10]`): appended to END of store-level `ctx`.
+在无右边界截断的 `StoreHistoryV15` 基础上，向面板张量末尾追加两组严格因果特征（保持原有索引不变）：
+  - `promo_trans_v18`（8 维促销跃迁与连续天数，追加至单序列特征 `x` 末尾）；
+  - `basket_v20`（20 维跨品类购物篮促销溢出，裁剪至 `[-10, 10]`，追加至门店级上下文 `ctx` 末尾）。
 
-Models (4 seeds, final-25% SWA, zero val-fold ES leakage, per-fold `.npy` checkpoints):
-  1. `nn_count_hurdle_basket_v21` (`CountHurdleNetV15`, `matched=True`)
-  2. `nn_hurdle_store_basket_v21` (`HurdleNetV13`, `matched=False`)
+采用固定步数 AdamW + 余弦退火 + 末尾 25% SWA（零验证折早停泄漏），支持 `CountHurdleNet`
+（离散 6 桶 + 连续尾部，8 种子版本 `nn_count_hurdle_basket_8s_v24` 创纯神经网络单模 `32f=0.37154` 最佳）
+与 `HurdleNet` 多种子训练及断点续训。
 
-Writes strictly to `data/processed/v21/`.
-
-Usage:
+运行命令（`bupt_dl` 环境）：
   D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_panel_nn_v21 --self-test
-  D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_panel_nn_v21 --models count,store
+  D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_panel_nn_v21 --models count_s2 --seeds 1042,1137,1271,1509
 """
 
 from __future__ import annotations

@@ -1,13 +1,13 @@
-"""Step 1B (v20_09): 33-Family Independent Recursive LightGBM + Basket Promos (pure CPU).
+"""33 品类独立多尺度递归 LightGBM + 跨品类购物篮溢出特征（`pf_lgb_ar_basket_v20`，纯 CPU）。
 
-Upgrades `pf_lgb_ar_v19` (`5.21%` weight in `v19_champ`, `corr32=0.9698, z_mse=0.1830,
-S16o=0.39320`) by reusing `_build_train_matrix_v20` and `_build_day_row_v20` from
-`src.train_pf_xgb_ar_v20` (expanding `exog` from 21 -> 41 cols with 20 strictly causal
-cross-family basket promotion spillover features from `src.features_basket_v20`).
+打破全局池化范式，为 33 个商品大类分别独立建模多尺度自回归滞后（`lags={7, 63, 365}` × 双时间窗
+`2013+/2015+`），并融入 20 维 `features_basket_v20` 促销溢出特征（外生通道由 21 维扩展至 41 维）：
+  - 彻底隔绝高量低方差品类（如 `DAIRY`）与高波动稀缺品类（如 `LINGERIE / HARDWARE`）之间的梯度干扰；
+  - 严格内部 16 天早停后全量重训，与全局模型残差相关性极低（`corr32 = 0.9726`），
+    在冠军集成 `v24_l2_aniso`（LB `0.36656`）中贡献 `W_EFF = +0.1059` 高正交权重。
 
-Usage:
+运行命令：
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_pf_lgb_ar_v20 --self-test
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_pf_lgb_ar_v20 --smoke-test
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_pf_lgb_ar_v20 --n-jobs 10
 """
 

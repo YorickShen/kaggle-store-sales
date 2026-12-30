@@ -1,16 +1,16 @@
-"""Strict 6-fold leak-free CV harness and uniform prediction artifact schema for v11.
+"""严格无泄漏 6 折时间序列交叉验证基准与统一模型产物规范（核心不可变裁判模块 `cv_v11`）。
 
-Pure NumPy/Pandas so both `store-sales` and `bupt_dl` Conda environments can import it directly.
+本模块仅依赖纯 NumPy/Pandas，可同时被 `store-sales`（GBDT/CLI）与 `bupt_dl`（PyTorch/TSFM）环境直接导入。
 
-Folds (exact indices on the 1704-day grid from 2013-01-01 [0] to 2017-08-31 [1703]):
-  - F1..F4 : 4 contiguous 16-day recent validation folds (2017-06-13 .. 2017-08-15)
-  - S15    : Seasonal pseudo-test 2015-08-16 .. 2015-08-31 (closed store-days masked)
-  - S16    : Seasonal pseudo-test 2016-08-16 .. 2016-08-31 (closed store-days masked)
-  - TEST   : Competition test window 2017-08-16 .. 2017-08-31
+6 折时间切分（基于 2013-01-01 [0] 至 2017-08-31 [1703] 共 1704 天网格）：
+  - F1..F4 : 4 折连续不重叠 16 天近期滚动验证折（2017-06-13 ~ 2017-08-15）
+  - S15    : 跨年同季节伪测试折（2015-08-16 ~ 2015-08-31，自动屏蔽闭店日与冷启动店）
+  - S16    : 跨年同季节伪测试折（2016-08-16 ~ 2016-08-31，与真实测试期高度同季节对齐）
+  - TEST   : 比赛正式 16 天测试窗口（2017-08-16 ~ 2017-08-31）
 
-All stored predictions use log1p(sales) space:
-  - oof  : float32 (6, 16, 54, 33)
-  - test : float32 (16, 54, 33)
+所有单模型预测文件（`.npz`）统一存储在 `log1p(sales)` 空间：
+  - oof  : float32, 形状 `(6, 16, 54, 33)`
+  - test : float32, 形状 `(16, 54, 33)`
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ TEST_FOLD_V11 = FoldSpec(
 ALL_FOLDS_AND_TEST: tuple[FoldSpec, ...] = FOLDS_V11 + (TEST_FOLD_V11,)
 FOLD_NAMES: tuple[str, ...] = tuple(f.name for f in FOLDS_V11)
 
-# Official Sierra-Amazonía school start dates (first Monday of September)
+# 厄瓜多尔高原区（Sierra-Amazonía）官方开学日期（每年 9 月第一个周一），用于 SCHOOL 品类精准对齐
 SIERRA_SCHOOL_START_DATES: dict[int, str] = {
     2013: "2013-09-02",
     2014: "2014-09-01",

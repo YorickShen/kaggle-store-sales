@@ -1,18 +1,15 @@
-"""Strictly causal cross-family basket promotion spillover features for v20.
+"""严格因果跨品类购物篮促销溢出特征工程（`features_basket_v20`，共 20 维）。
 
-Exploits 100% known future `onpromotion` across all 33 families inside each store
-(zero external data, zero target leakage):
-  1. 6-dim causal SVD/PCA of contemporaneous 33-family log1p(onpromotion) matrix,
-     fitted strictly on opened store-days `< cutoff` with canonical sign orientation.
-  2. 10 traffic-driver promo channels: log1p(onpromotion) and causal 14-day delta
-     (`lp[t] - mean(lp[max(0,t-14):t])`) for PRODUCE, BEVERAGES, GROCERY I,
-     CLEANING, and DAIRY.
-  3. 4 store aggregate promo channels: store mean log-promo, active promo fraction,
-     causal 14-day delta, and 1-day delta.
+充分利用比赛测试集已知的 33 品类同步促销信息（`onpromotion`），零外部数据、零目标泄漏：
+  1. 6 维因果 PCA/SVD：严格仅在 `< cutoff` 的营业门店日上拟合 33 品类 `log1p(onpromotion)` 协方差矩阵，
+     提取主成分并固定符号方向（确保跨 BLAS 版本完全确定性）。
+  2. 10 维核心引流品类通道：针对 5 大门店引流品类（PRODUCE / BEVERAGES / GROCERY I / CLEANING / DAIRY）
+     分别计算当日 `log1p(promo)` 及其严格历史 14 天因果增量 `lp[t] - mean(lp[t-14:t])`。
+  3. 4 维门店级汇总通道：门店平均促销强度、在促品类占比、14 天因果增量与 1 天增量。
 
-Output shape: `(cutoff + HORIZON, N_STORES, 20)` float32.
+输出张量形状：`(cutoff + HORIZON, N_STORES, 20)`，dtype=`float32`。
 
-Usage:
+运行反事实零泄漏自测：
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.features_basket_v20 --self-test
 """
 
@@ -81,7 +78,7 @@ def compute_causal_basket_promos(
     lp = np.log1p(np.clip(promos_fold[:T_end], 0.0, None)).astype(np.float32)
     op_fit = panel.opened[:cutoff]
 
-    # 1. 6-dim Causal PCA/SVD fitted strictly on opened store-days < cutoff
+    # 1. 6 维因果 PCA/SVD：严格仅使用 `< cutoff` 营业门店日拟合特征向量，杜绝未来信息泄漏
     X_fit = lp[:cutoff][op_fit].astype(np.float64)  # (N_open, 33)
     if X_fit.shape[0] < 2:
         raise ValueError(f"Not enough open store-days before cutoff={cutoff}: {X_fit.shape[0]}")
@@ -101,7 +98,7 @@ def compute_causal_basket_promos(
     Z_all = (lp - mu.astype(np.float32)) / sd.astype(np.float32)
     svd6 = np.tensordot(Z_all, V.astype(np.float32), axes=([-1], [0])).astype(np.float32)  # (T_end, 54, 6)
 
-    # 2. 10 Traffic-driver channels: (lp_d, lp_d - causal_roll_mean14(lp_d))
+    # 2. 10 维引流品类促销水平与 14 天因果增量通道
     drv_feats = []
     for fam_name in TRAFFIC_DRIVERS:
         fi = panel.family_to_idx[fam_name]
@@ -111,7 +108,7 @@ def compute_causal_basket_promos(
         drv_feats.append(d14)
     drv10 = np.stack(drv_feats, axis=-1).astype(np.float32)  # (T_end, 54, 10)
 
-    # 3. 4 Store aggregate promo channels
+    # 3. 4 维门店级促销汇总通道（均值、占比、14 天增量、1 天增量）
     store_lp_mean = lp.mean(axis=2).astype(np.float32)
     store_lp_frac = (lp > 0.0).mean(axis=2).astype(np.float32)
     store_lp_delta14 = (store_lp_mean - _causal_roll_mean(store_lp_mean, win=14)).astype(np.float32)

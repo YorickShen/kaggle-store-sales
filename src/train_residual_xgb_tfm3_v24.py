@@ -1,19 +1,14 @@
-"""v24_01: Zero-Gated Post-2016 XGBoost-GPU Residual over TimesFM-3.0 + Basket Promos.
+"""`v24` 核心突破模型：基于 Google TimesFM-3.0 的零门控 XGBoost-GPU 残差模型（`res_xgb_tfm3_basket_v24`）。
 
-Orthogonal asymmetric-tree complement to `res_cat_tfm3_basket_bag_v21` (14.36% weight in
-LB champion `v23_32f` `0.36675`) with ZERO Amazon Chronos-3 weight:
-  - Reuses `_build_origin_with_basket` (`features_basket_v20`, 20 causal cross-family promo
-    spillover features) + read-only `data/processed/v18/tfm3_hist_anchor_v18.npz`.
-  - Uses multi-origin LOO early stopping (last 3 origins average best_it) to prevent
-    single-origin S16 ES collapse while strictly staying `< cutoff`.
-  - Depth-wise XGBoost-GPU (`hist`, `max_depth=6`, `reg_lambda=45`, `reg_alpha=3`,
-    `colsample_bytree=0.65`, `subsample=0.80`, native categorical support, 6 seeds).
-  - Strict post-2016 isolation (`o >= 1243` for `cutoff >= 1323`), `center_resid=True`,
-    Hurdle Law `(1 - zr91)` zero-gate.
+作为 `v24_l2_aniso`（Public LB `0.36656`）的关键增量引擎（Stage-2 净权重 `+0.1570`，单模 `F4_32f = 0.37017` 全库第 1）：
+  - 与对称树 CatBoost 残差形成正交的非对称深度优先树互补，且 **零 Amazon Chronos-3 依赖**。
+  - 复用 `features_basket_v20`（20 维因果跨品类购物篮促销溢出）+ 只读 `TimesFM-3.0` 历史锚点缓存。
+  - 采用近 3 个历史起点的严格 `< cutoff` 多起点 LOO 早停均值，彻底规避单起点 `S16` 早停塌陷。
+  - 严格后 2016 窗口隔离（`o >= 1243`）、残差零中心化（`center_resid=True`）及 Hurdle 零门控 `(1 - zr91)`，
+    防止零销量区间残差被树模型错误抬升。
 
-Usage:
+运行命令：
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_xgb_tfm3_v24 --self-test
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_xgb_tfm3_v24 --smoke-test
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_xgb_tfm3_v24 --seeds 6
 """
 

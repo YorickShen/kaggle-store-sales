@@ -1,6 +1,6 @@
 # Store Sales Agent Workspace Guide
 
-Context pointers for autonomous ML engineering on `store-sales-time-series-forecasting` (Public LB champion **`v20` `0.36679`**, CV champion **`v21` `F4_all33=0.37040` / `All6o=0.37416`**, Deadline **`2026-12-31`**).
+Context pointers for autonomous ML engineering on `store-sales-time-series-forecasting` (**ALL-TIME BEST Public LB `v24_l2_aniso` `0.36656`**, ref `60692860`, Rank `#347 / 1,370`; Deadline **`2026-12-31`**).
 
 ## Control Plane (Read First)
 
@@ -13,7 +13,7 @@ Context pointers for autonomous ML engineering on `store-sales-time-series-forec
 
 ## Active File Whitelist (Context Fence — Token Hygiene!)
 
-`src/` contains 95+ historical scripts (`v01..v21`) and `reports/` has 58+ files. **NEVER glob, grep, or read legacy `v01..v19` training scripts or `ensemble_v10..v19.py` outside this whitelist** (saves 70%+ input tokens and prevents copying stale patterns):
+Legacy `v0.1..v10` and disproven scripts have been archived under `archive/legacy_src/` and `archive/legacy_reports/` (see `src/README.md` for the complete active map). Focus on:
 
 - **Core Judge & Submission (read-only)**: `src/cv_v11.py`, `src/make_submission.py`
 - **Active Causal Features & Helpers (reuse, do NOT duplicate)**:
@@ -22,12 +22,12 @@ Context pointers for autonomous ML engineering on `store-sales-time-series-forec
   - `src/open_prob_v19.py` (causal open probability)
   - `src/panel_data_v15.py` (panel NN tensor dataset builder)
 - **Active Paradigm Templates (1 reference per paradigm)**:
-  - Panel NN: `src/train_panel_nn_v21.py`
-  - 33-Family Independent GBDT: `src/train_pf_lgb_ar_v20.py`, `src/train_pf_cat_ar_v21.py`
-  - Zero-Gated `TimesFM-3.0` Residuals: `src/train_residual_cat_tfm3_v20.py`, `src/train_residual_tabm_tfm3_v20.py`
+  - Panel NN: `src/train_panel_nn_v21.py` (supports 8-seed `CountHurdleNet`)
+  - 33-Family Independent GBDT: `src/train_pf_lgb_ar_v20.py`
+  - Zero-Gated `TimesFM-3.0` Residuals: `src/train_residual_xgb_tfm3_v24.py`, `src/train_residual_cat_tfm3_v20.py`, `src/train_residual_tabm_tfm3_v20.py`
   - Modern-Window TabM: `src/train_mod14_tabm_v20.py`
-  - TSFMs: `src/train_chronos3_large_store1k_v21.py`, `src/train_chronos3_large_ctx1k_v20.py`
-  - Ensemble: **`src/ensemble_v20.py`** (supports `--extra-dirs v21,v22 --school-spec v22/school_spec_v22.npz --version v22` directly!) and `src/ensemble_v21.py` (**DO NOT copy-paste 600+ lines into a new `ensemble_v22.py`!**)
+  - TSFMs: `src/train_chronos3_large_ctx1k_v20.py`, `src/train_tsfm_v16.py`
+  - Ensemble: **`src/ensemble_v20.py`** (supports anisotropic L2 `--meta-alpha-inter`, `--meta-raw-main`, `--meta-drop-noisy-inter`, `--school-lock-legacy`, `--stage1-exclude` directly!)
 
 ## Runtime Environments (RTX 4060 Laptop GPU, 8 GB VRAM)
 

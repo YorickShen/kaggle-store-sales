@@ -1,15 +1,12 @@
-"""Track D (v20_07): Chronos-3-Large (`amazon/chronos-3-large`) upgraded to `ctx=1024`.
+"""零样本大型时序基础模型：Amazon `Chronos-3-Large`（2.8 年长上下文 `ctx=1024`，`bf16`）。
 
-Uses the exact same leak-free 9-covariate `--no-lead1` (`p_lag1`), family-grouped,
-`cross_learning=True`, 19-quantile expectation design as `tsfm_chronos3_large_ctx512_v17.npz`
-and `tsfm_chronos3_base_ctx1k_v16.npz`.
-Writes strictly to `data/processed/v20/tsfm_chronos3_large_ctx1k_v20.npz` with per-fold
-checkpoints and per-family `torch.cuda.empty_cache()` for RTX 4060 8 GB VRAM safety.
+采用零泄漏 9 维已知协变量（`--no-lead1` 彻底消除 `h=16` 发薪日断崖）、按品类分组的 54 门店跨店
+协同注意力（`cross_learning=True`）以及 19 分位数期望积分（避免零膨胀中位数坍缩）。
+在冠军方案 `v24_l2_aniso`（LB `0.36656`）中贡献最高净权重 `W_EFF = +0.1795`，单卡 RTX 4060
+（8 GB 显存）峰值显存仅 3.71 GB。
 
-Usage:
+运行命令（`bupt_dl` 环境）：
   D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_chronos3_large_ctx1k_v20 --self-test
-  D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_chronos3_large_ctx1k_v20 --bench-ctx
-  D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_chronos3_large_ctx1k_v20 --batch-size 54 --smoke-test
   D:\\miniconda3\\envs\\bupt_dl\\python.exe -u -m src.train_chronos3_large_ctx1k_v20 --batch-size 54
 """
 

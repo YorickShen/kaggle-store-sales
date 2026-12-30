@@ -1,19 +1,13 @@
-"""Step 1A (v20_08): Zero-Gated Post-2016 CatBoost-GPU Residual over TimesFM-3.0 + Basket Promos.
+"""基于 Google TimesFM-3.0 的零门控 CatBoost-GPU 对称树残差模型（`v20–v24` 核心树模型模板）。
 
-Upgrades the #1 non-Chronos-3 model in `v19_champ` (`res_cat_tfm3_zgate_v18`, `14.84%` weight,
-`S16o=0.38659`, `GROCERY II=0.5654`) by injecting the 20 strictly causal cross-family basket
-promotion spillover features (`src/features_basket_v20.py`):
-  - Reuses `_build_origin_with_basket` from `src.train_residual_tfm3_v20` and read-only
-    `data/processed/v18/tfm3_hist_anchor_v18.npz`.
-  - CatBoost-GPU oblivious trees: `depth=6, lr=0.03, l2_leaf_reg=35.0, iterations=1200,
-    early_stopping_rounds=70, seeds=3`, `best_it = clip(round(es*1.08), 100, 1200)`.
-  - Strict post-2016 isolation (`o >= 1243` for `cutoff >= 1323`), `center_resid=True`,
-    Hurdle Law `(1 - zr91)` zero-gate.
+结合 20 维严格因果购物篮促销溢出特征（`src/features_basket_v20.py`）与只读 `TimesFM-3.0` 历史锚点缓存：
+  - 支持参数化树深与正则：`depth=6, l2=35`（6 种子 `res_cat_tfm3_basket_bag_v21`，LB `0.36656` 冠军成员）
+    及 `depth=7, l2=55`（6 种子 `res_cat_tfm3_d7_v24`，全库单模历史第 1：`F4_all33=0.37885, All6o=0.38340`）。
+  - 严格后 2016 隔离、零中心化残差与 Hurdle `(1 - zr91)` 零门控，零 Chronos-3 依赖。
 
-Usage:
+运行命令：
   D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_cat_tfm3_v20 --self-test
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_cat_tfm3_v20 --smoke-test
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_cat_tfm3_v20
+  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.train_residual_cat_tfm3_v20 --depth 7 --l2 55 --seeds 6
 """
 
 from __future__ import annotations

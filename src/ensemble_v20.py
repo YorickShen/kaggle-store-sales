@@ -1,19 +1,26 @@
-"""Track E (v20): Orthogonal Multi-Paradigm Backbone-Capped (C3 <= 35%) Meta-Stacker.
+"""多范式主干限额（C3 <= 35%）与各向异性精确 L2 条件 Stacking 集成主引擎（`v20–v24` 统一入口）。
 
-Extends `src/ensemble_v19.py` cleanly without modifying v11..v19 artifacts:
-  1. Loads clean 34-model `v19_champ` pool (excluding `res_lgb_tfm3_zgate_v19,pf_xgb_ar_v19`)
-     + all promoted `v20` `.npz` artifacts in `data/processed/v20/` (skipping `_ckpt_*`, `oof_*`, `feats_*`).
-  2. Enforces Amazon Chronos-3 family linear cap (`sum(w[c3_mask]) <= c3_cap`, default `0.35`).
-  3. Stage 1: Global Simplex (plus Horizon-Band & 3-Cluster Strongly-Shrunk Simplex checks
-     under strict non-regression).
-  4. Stage 2: Nested active-pruned Meta-Ridge (`v16` by default, or `auto`).
-  5. Stage 3: Strictly nested `payday_tx_cal(gamma in {0.2, 0.3})`.
-  6. Stage 4: Protected Joint SCHOOL top-6 simplex (`F4_SCH <= 0.50105`, non-TSFM,
-     `v13/school_spec_v13.npz`) x cross-seasonal Sierra calibration (`0.4, 0.6`) +
-     causal `predict_open_probability` + CV-gated `eb_cap_ha_log1p`.
+本脚本支撑了历史最优 Public LB 冠军方案 `v24_l2_aniso`（Public LB `0.36656`，排名 `#347 / 1,370`）：
+  1. 候选模型池加载：自动聚合 `v11..v20` 干净基模型与 `--extra-dirs`（如 `v21,v22,v24`）中的新晋 `.npz` 预测，
+     并通过 `--exclude` / `--stage1-exclude` 隔离共线双胞胎与落后模型。
+  2. Stage 1（全局限额 Simplex）：在 32 个非开学品类上严格嵌套求解非负凸组合权重，并强制限制
+     Amazon Chronos-3 家族总权重 `sum(w[c3_mask]) <= c3_cap`（默认 `0.35`），避免单一底座过集中。
+  3. Stage 2（严格嵌套活跃剪枝 + 各向异性条件 Meta-Ridge）：
+     - 每折仅保留活跃模型子集（防止死权重噪声），围绕 `v16` 5 组条件交互特征
+       （`diff * h_norm / is_promo / is_sparse / level_z / is_weekend`）进行二阶残差修正；
+     - 支持 `--meta-alpha`（主项 L2）与 `--meta-alpha-inter`（二阶交互项独立强正则，如 `2000 / 30000`），
+       以及可选 `--meta-raw-main`、`--meta-drop-noisy-inter`、`--meta-huber-delta`（默认 `0.0` 精确 L2）。
+  4. Stage 3（发薪时钟客流微校准）：严格嵌套拟合 `payday_tx_cal(gamma=0.2)`。
+  5. Stage 4（`SCHOOL` 隔离保护与后处理）：锁定非 TSFM 的 `SCHOOL` top-6 路由（`--school-lock-legacy`，
+     `F4_SCH=0.50097`）+ Sierra 跨季校准 + 严格因果营业概率 + `HOME APPLIANCES` `log1p` 经验贝叶斯封顶。
 
-Run:
-  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.ensemble_v20 --out reports/ensemble_summary_v20.json
+冠军复现命令（`v24_l2_aniso`, LB `0.36656`）：
+  D:\\miniconda3\\envs\\store-sales\\python.exe -u -m src.ensemble_v20 --version v24_l2_aniso ^
+      --extra-dirs v21,v22,v24 --out reports/ensemble_summary_v24_l2_aniso.json ^
+      --oof-out data/processed/v24/oof_ensemble_v24_l2_aniso.npy ^
+      --stage1-exclude res_xgb_tfm3_basket_v24 --force-global --school-lock-legacy ^
+      --meta-version v16 --meta-sel-reg 0.0015 --meta-alpha 2000 --meta-alpha-inter 30000 ^
+      --meta-huber-delta 0.0 --meta-force-models tsfm_tirex_v16
 """
 
 from __future__ import annotations
@@ -128,7 +135,11 @@ def _solve_aniso_huber_ridge(
     drop_noisy_inter: bool = False,
     alpha_ctx: float = 0.0,
 ) -> np.ndarray:
-    """Solve anisotropic L2 + optional Huber IRLS linear system strictly inside a training fold."""
+    """在训练折内求解各向异性 L2（及可选 Huber IRLS）线性元学习器。
+
+    前 `M` 列主模型差值项与 4 列全局上下文项使用 `alpha_main`（或 `alpha_ctx`），
+    其余二阶条件交互项使用更强正则 `alpha_inter`（如 `30000`），有效抑制交互过拟合。
+    """
     D = Xs.shape[1]
     ai = float(alpha_inter) if alpha_inter > 0.0 else float(alpha_main)
     pen = np.full(D, ai, dtype=np.float64)

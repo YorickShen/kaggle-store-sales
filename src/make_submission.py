@@ -1,16 +1,17 @@
-"""Deterministic, hash-verified submission builder (supports both v11 and v12 manifests).
+"""唯一确定性、全量 SHA256 校验的测试集推理与 Kaggle 提交生成入口（支持 `v11–v24` 清单）。
 
-Usage:
+核心职责：
+  1. 读取集成清单 `reports/ensemble_summary_*.json`，逐一校验每一个 `.npz` 模型文件的 SHA256 哈希，
+     确保推理产物与 OOF 评测 100% 比特级一致、零漂移。
+  2. 依次精确复现 Stage 1（Simplex 融合）→ Stage 2（条件 Meta-Ridge）→ Stage 3（发薪时钟客流微校准）
+     → Stage 4（`SCHOOL` 路由 + Sierra 跨季校准 + 因果营业概率 + `HOME APPLIANCES` EB 封顶）。
+  3. 严格校验输出 28,512 行、ID 顺序、有限性与非负性，并落盘提交 CSV 与双哈希回执 JSON。
+
+使用示例（复现 `v24_l2_aniso` 冠军 `0.36656`）：
   D:\\miniconda3\\envs\\store-sales\\python.exe -m src.make_submission ^
-      --manifest reports/ensemble_summary_v12.json --out submissions/sub_v12.csv
-
-Supports:
-  - `global_simplex` (v11/v12/v13), `per_family_simplex` (v11), `horizon_simplex` (v12/v13),
-    and `family_horizon_simplex` (v13)
-  - Optional `conditional_ridge_meta` second-order stacker (v13)
-  - Nested `use_school_route` (v12) and `use_school_spec` specialist blend + `use_sierra_sch_cal` (v13)
-  - CV-gated `use_home_appl_eb_cap` (v12), `use_eb_cap_log1p` (v13), & `use_sparse_nonpromo_cal`
-  - Optional `model_rel_paths` relative to `data/processed/` (defaults to `v11/<name>.npz`)
+      --manifest reports/ensemble_summary_v24_l2_aniso.json ^
+      --out submissions/sub_v24_l2_aniso.csv ^
+      --receipt reports/submission_receipt_v24_l2_aniso.json
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ def main() -> None:
     panel = load_panel_v11(verify_dates=True)
     assert [str(f) for f in panel.families] == manifest["families"], "Family ordering mismatch!"
 
-    # Verify SHA256 of every model artifact
+    # 逐一核验清单中全部模型产物的 SHA256，防止模型文件被静默替换
     test_list = []
     name_to_idx = {}
     for i, nm in enumerate(names):
@@ -107,7 +108,7 @@ def main() -> None:
         for fi in range(N_FAMILIES):
             pred_log[:, :, fi] = np.tensordot(weights[fi], test_stack[:, :, :, fi], axes=(0, 0))
 
-    # Optional v13 / v16 second-order conditional Ridge meta-stacker
+    # Stage 2：可选二阶条件 Meta-Ridge（支持 v13 / v16 / v20 交互矩阵与各向异性正则权重）
     if manifest.get("use_meta_ridge") and manifest.get("meta_ridge_cfg") is not None:
         mc = manifest["meta_ridge_cfg"]
         ts_meta = test_stack[mc["active_indices"]] if mc.get("active_indices") is not None else test_stack
